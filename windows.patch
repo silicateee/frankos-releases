@@ -1,20 +1,45 @@
 diff --git a/engine/main.js b/engine/main.js
-index fc30149..adbfef5 100644
+index fc30149..f66bfd3 100644
 --- a/engine/main.js
 +++ b/engine/main.js
-@@ -263,3 +263,4 @@ function trayTooltip(state) {
+@@ -39,2 +39,3 @@ const salamanderLover = require('./salamander-lover-session');
+ const { recordPersonaActivity, recordPersonaRun } = require('../lib/persona-stats');
++const { personaLabel } = require('../lib/persona-labels');
+ const { personaWeight, weightedRandomPick, loadPriorityDomains, loadObservations } = require('../lib/persona-priority');
+@@ -76,11 +77,8 @@ const LOG_FILE = userDataPath('engine', 'idle.log');
+ // Where today's count of Background Mode's own sessions is saved, so a
+-// restart doesn't forget how many have already run today. This is
+-// Background Mode's own count -- separate from engine/session-count.json,
+-// the 10-a-day budget The Great Confuser and manual persona runs use
+-// (see harness/ui/main.js), so a busy background day never locks the
+-// operator out of running a persona by hand, and vice versa.
++// restart doesn't forget how many have already run today,
++// only used for its own runs-per-day setting.
+ const COUNT_FILE = userDataPath('engine', 'background-run-count.json');
+ 
+-// Background Mode's on/off switch and its runs-per-day choice (2, 5, 10
+-// or 98) both live in lib/autorun-settings.js -- shared with the harness
++// Background Mode's on/off switch and its runs-per-day choice
++// both live in lib/autorun-settings.js -- shared with the harness
+ // window's Settings page, which is where the operator changes them. Read
+@@ -169,3 +167,3 @@ function startPersonaSession() {
+   );
+-  currentPersonaName = persona.name;
++  currentPersonaName = personaLabel(persona.name);
+   fs.appendFileSync(LOG_FILE, `${new Date().toISOString()} starting persona session: ${persona.name}\n`);
+@@ -263,3 +261,4 @@ function trayTooltip(state) {
  // renders in the menu bar at all, with no error anywhere to explain why.
 -const TRAY_ICON_SIZE = 22;
 +// Windows scales down from 32 itself, to suit the display's DPI.
 +const TRAY_ICON_SIZE = 32;
  
-@@ -335,2 +336,4 @@ function createTray(callbacks) {
+@@ -335,2 +334,4 @@ function createTray(callbacks) {
      tray = new Tray(loadTrayImage('idle'));
 +    // Windows convention: left-click opens the app, right-click the menu.
 +    tray.on('click', () => callbacks.onOpenWindow());
      updateTrayMenu(callbacks);
 diff --git a/harness/capture.js b/harness/capture.js
-index d394eec..475baa6 100644
+index d394eec..0148134 100644
 --- a/harness/capture.js
 +++ b/harness/capture.js
 @@ -24,4 +24,5 @@
@@ -68,11 +93,34 @@ index d394eec..475baa6 100644
 +const RM_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 +
  async function closeWithTimeout(label, profileDir, closeFn, timeoutMs = CLOSE_TIMEOUT_MS) {
-@@ -1182,3 +1197,2 @@ function checkForSurveillancePricing(captured, checkDivergence = true) {
+@@ -994,22 +1009,2 @@ const REWARD_DEEP_LINKS_PER_PRODUCT = 5;
+ 
+-// Total captures (real+fresh reads) a single baseline run will do, top-
+-// level targets and their deep-browsed sub-pages combined -- not just
+-// how many top-level targets it starts. That distinction turned out to
+-// matter a lot in practice: a top-level-only cap of 20 still let a real
+-// run balloon to well over 130 individual page reads once deep browsing
+-// (up to 5 extra links per product, each read twice) piled onto most of
+-// those 20. Counting total captures instead is what actually bounds how
+-// long a run takes. Checked before every capture, top-level or deep, so
+-// the run stops -- mid-product if it has to -- the moment it's hit,
+-// rather than always finishing whichever product it was in the middle
+-// of. Keeps one scan shorter and less likely to run into whatever
+-// degrades a long sequential run (a dropped connection, accumulated
+-// bot-detection suspicion), at the cost of not every target getting a
+-// fresh data point on every single run. Combined with shuffle() below,
+-// this makes a run closer to a persona's own session (a random subset
+-// each time) than to "the same ~35 targets, every time" -- everything
+-// still gets covered, just spread out over several runs instead of
+-// packed into one.
+-const MAX_CAPTURES_PER_RUN = 20;
+-
+ // True if either side's capture (real or fresh) actually found a price
+@@ -1182,3 +1177,2 @@ function checkForSurveillancePricing(captured, checkDivergence = true) {
    const trackers = [...(captured.real?.trackers || []), ...(captured.fresh?.trackers || [])];
 -  recordTrackersSeen(trackers.length);
    const pricingTrackers = trackers.filter((tracker) => tracker.category === PRICING_TRACKER_CATEGORY);
-@@ -1426,5 +1440,11 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1426,5 +1420,11 @@ async function runCapture(effectiveConfig, options = {}) {
  
 -  const profileDir = effectiveConfig.chromeProfileDir;
 -  console.log(`\nOpening the operator's real Chrome profile at: ${profileDir}`);
@@ -87,7 +135,7 @@ index d394eec..475baa6 100644
 +  console.log(`\nOpening your real ${browser.name} profile at: ${profileDir}`);
 +  if (browser !== FIREFOX) console.log(`Make sure ${browser.name} is fully closed before this runs, or the browser may fail to start.`);
  
-@@ -1434,5 +1454,12 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1434,5 +1434,12 @@ async function runCapture(effectiveConfig, options = {}) {
    // back to your real profile, even in theory.
 -  console.log('Copying your Chrome profile to a temporary folder...');
 +  console.log(`Copying your ${browser.name} profile to a temporary folder...`);
@@ -102,7 +150,7 @@ index d394eec..475baa6 100644
 +    throw err;
 +  }
  
-@@ -1452,6 +1479,5 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1452,6 +1459,5 @@ async function runCapture(effectiveConfig, options = {}) {
    // actually being saved (saveReport), same as the screenshot evidence
 -  // below.
 -  const harPaths = saveReport
@@ -112,14 +160,14 @@ index d394eec..475baa6 100644
 +  // file would hold the person's live login cookies in plain text.
 +  const freshHarPath = saveReport ? path.join(BASELINE_DIR, `${runId}-fresh.har`) : null;
  
-@@ -1459,5 +1485,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1459,5 +1465,3 @@ async function runCapture(effectiveConfig, options = {}) {
    try {
 -    realContext = await chromium.launchPersistentContext(tempProfileDir, {
 -      channel: 'chrome',
 -      headless: false,
 +    realContext = await launchBrowser(tempProfileDir, {
        // Without this, Chrome exposes a flag (navigator.webdriver) that
-@@ -1470,9 +1494,8 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1470,9 +1474,8 @@ async function runCapture(effectiveConfig, options = {}) {
        ],
 -      ...(harPaths ? { recordHar: { path: harPaths.real, content: 'omit' } } : {}),
      });
@@ -132,7 +180,7 @@ index d394eec..475baa6 100644
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 +    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
      // Throw rather than exit the process here — this runs the same way
-@@ -1480,6 +1503,6 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1480,6 +1483,6 @@ async function runCapture(effectiveConfig, options = {}) {
      // and exiting the whole process would take the window down with it.
 -    throw new Error('Could not open Chrome with your real profile — see the log above.');
 +    throw new Error(`Could not open ${browser.name} with your real profile — see the log above.`);
@@ -141,7 +189,7 @@ index d394eec..475baa6 100644
 -  console.log('Opening a fresh throwaway Chrome window with no cookies or history...');
 +  console.log(`Opening a fresh throwaway ${browser.name} window with no cookies or history...`);
    // launchPersistentContext against a brand-new, empty temp dir (thrown
-@@ -1495,7 +1518,5 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1495,7 +1498,5 @@ async function runCapture(effectiveConfig, options = {}) {
    const freshProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-fresh-'));
 -  const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
 -    channel: 'chrome',
@@ -151,143 +199,753 @@ index d394eec..475baa6 100644
 -    ...(harPaths ? { recordHar: { path: harPaths.fresh, content: 'omit' } } : {}),
 +    ...(freshHarPath ? { recordHar: { path: freshHarPath, content: 'omit' } } : {}),
    });
-@@ -1677,4 +1698,4 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1564,19 +1565,5 @@ async function runCapture(effectiveConfig, options = {}) {
+     }));
+-    // Shuffled once per run -- which top-level targets get priority
+-    // (and, once MAX_CAPTURES_PER_RUN cuts a baseline run short, which
+-    // ones get skipped) varies run to run rather than always being the
+-    // same tail of the list. The actual stopping point is enforced
+-    // below, per capture, not by slicing this list -- see
+-    // MAX_CAPTURES_PER_RUN's own comment for why a top-level-only cap
+-    // isn't enough on its own.
++    // Shuffled, so a run that's stopped early doesn't always miss the same tail.
+     const allProducts = shuffle([...travelProducts, ...fixedProducts]);
+ 
+-    // Only for a real baseline scan (includeTravelSearches true, same
+-    // flag the harness window already uses to mean "using the built-in
+-    // list," per the comment above buildTravelProducts). A Catch AI
+-    // Pricers run against URLs the operator explicitly pasted in should
+-    // check every one of them, not silently stop partway through.
+-    const capBaselineRun = includeTravelSearches;
+-    const captureBudgetExhausted = () => capBaselineRun && capturedTargets.length >= MAX_CAPTURES_PER_RUN;
+-
+     const extract = (page, url, referer, screenshotPath, checkDivergence) =>
+@@ -1592,6 +1579,2 @@ async function runCapture(effectiveConfig, options = {}) {
+       }
+-      if (captureBudgetExhausted()) {
+-        console.log(`Reached the ${MAX_CAPTURES_PER_RUN}-capture limit for this baseline run -- stopping here.`);
+-        break;
+-      }
+ 
+@@ -1634,6 +1617,2 @@ async function runCapture(effectiveConfig, options = {}) {
+           }
+-          if (captureBudgetExhausted()) {
+-            console.log(`Reached the ${MAX_CAPTURES_PER_RUN}-capture limit for this baseline run -- stopping here.`);
+-            break;
+-          }
+ 
+@@ -1677,4 +1656,4 @@ async function runCapture(effectiveConfig, options = {}) {
      await closeWithTimeout('Fresh Chrome', freshProfileDir, () => freshContext.close());
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 -    fs.rmSync(freshProfileDir, { recursive: true, force: true });
 +    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
 +    await fs.promises.rm(freshProfileDir, RM_OPTIONS);
      if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
-@@ -1714,3 +1735,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1714,3 +1693,3 @@ async function runCapture(effectiveConfig, options = {}) {
    console.log(`Saved: ${outPath}`);
 -  console.log(`Saved network traces: ${harPaths.real} / ${harPaths.fresh}`);
 +  console.log(`Saved network trace: ${freshHarPath}`);
    if (fs.existsSync(evidenceDir)) {
-@@ -1724,3 +1745,3 @@ async function main() {
+@@ -1724,3 +1703,3 @@ async function main() {
    if (isChromeRunning()) {
 -    console.error('Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and run again.');
 +    console.error(`${getBrowser().name} is running. Quit it completely, including its system tray icon, and run again.`);
      process.exit(1);
-@@ -1740,2 +1761,3 @@ module.exports = {
+@@ -1740,2 +1719,3 @@ module.exports = {
    isChromeRunning,
 +  killProcessesByProfileDir,
    saveLocalProfileConfig,
-diff --git a/harness/ui/about.html b/harness/ui/about.html
-index b547409..49106a4 100644
---- a/harness/ui/about.html
-+++ b/harness/ui/about.html
-@@ -51,3 +51,3 @@
-       <h2>What FrankOS does</h2>
--      <p>FrankOS runs a growing cast of personas in your Chrome browser — a rancher, a jetsetter, a carnivore, a vegan, and more. Each with its own emulated device. Each building up its own real browsing history. None of them touch your real account.</p>
-+      <p>FrankOS runs a growing cast of personas in your browser — a rancher, a jetsetter, a carnivore, a vegan, and more. Each with its own emulated device. Each building up its own real browsing history. None of them touch your real account.</p>
- 
-@@ -90,3 +90,3 @@
-       <h2>How to use FrankOS</h2>
--      <p>Start earning FrankPoints with a Baseline Scan. It's a read-only check that tells you what prices and ads your real profile encounters.</p>
-+      <p>Start with a Baseline Scan. It's a read-only check that tells you what prices and ads your real profile encounters.</p>
- 
-@@ -110,4 +110,4 @@
-             <div style="display:inline-flex;align-self:flex-start;align-items:baseline;gap:7px;padding:9px 14px;border-radius:12px;background:var(--teal-500);color:var(--brand-900);animation:a4-pop 6s cubic-bezier(.2,.9,.3,1) infinite">
--              <span style="font-family:var(--font-display);font-size:26px;line-height:1">+250</span>
--              <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase">FrankPoints</span>
-+              <span style="font-family:var(--font-display);font-size:26px;line-height:1">20</span>
-+              <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase">Pages checked</span>
-             </div>
-@@ -122,3 +122,3 @@
- 
--      <p>If you suspect a site is using surveillance pricing, Catch AI Pricers runs the same real-vs-fresh comparison against URLs you paste in. Catching one earns bonus FrankPoints. Sending them to Frank earns even more.</p>
-+      <p>If you suspect a site is using surveillance pricing, Catch AI Pricers runs the same real-vs-fresh comparison against URLs you paste in. You can send the ones you catch to Frank.</p>
- 
-@@ -173,3 +173,3 @@
- 
--      <p>The more FrankPoints, the more you level up. Unlock personas, get more FrankPoints, and eventually you can unleash The Great Confuser.</p>
-+      <p>Run any persona on its own, or unleash The Great Confuser to mix them all together.</p>
- 
-@@ -198,3 +198,3 @@
-       <p>The Great Confuser runs every persona at once. The more you run it, the more your data becomes more confusing, and much less valuable to the brokers profiting off your profiles.</p>
--      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small menu bar icon to show it's working.</p>
-+      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small system tray icon to show it's working.</p>
-       <p>FrankOS is free. If it's doing its job, <a href="https://buymeacoffee.com/frankos" target="_blank" rel="noopener">you can support FrankOS here</a>.</p>
-diff --git a/harness/ui/index.html b/harness/ui/index.html
-index 596f4cf..269f98f 100644
---- a/harness/ui/index.html
-+++ b/harness/ui/index.html
-@@ -17,2 +17,3 @@
-         <a href="settings.html">Settings</a>
-+        <a href="progress.html">Activity</a>
-         <a href="analysis.html">Analysis</a>
-@@ -22,9 +23,2 @@
-     </nav>
--    <div class="hero-progress">
--      <div class="progress-track">
--        <div class="progress-fill" id="frankpointsProgressFill"></div>
--      </div>
--      <a class="hero-rank-link" id="frankpointsRankLink" href="progress.html"></a>
--      <span class="hero-points-label" id="frankpointsPointsLabel"></span>
--    </div>
-     <div class="hero-portrait-slot hero-photo-wrap">
-@@ -79,3 +73,3 @@
-           <span class="scan-tile-title">Catch AI pricers</span>
--          <span class="scan-tile-sub">Earn bonus FrankPoints.</span>
-+          <span class="scan-tile-sub">Check any store for surveillance pricing.</span>
-         </span>
-@@ -135,27 +129,27 @@
-       </div>
--      <p>Toy with big tech. Browse as someone else. Earn FrankPoints.</p>
-+      <p>Toy with big tech. Browse as someone else.</p>
-       <div id="personaRunStatus"></div>
-       <div class="persona-buttons">
--        <button class="button-outline small" data-persona="Cheapskate"><span class="persona-icon-tile"></span><span class="persona-name">Cheapskate</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="North Oaks Resident"><span class="persona-icon-tile"></span><span class="persona-name">North Oaks Resident</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Bat Fan"><span class="persona-icon-tile"></span><span class="persona-name">Bat Fan</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Salamander Lover"><span class="persona-icon-tile"></span><span class="persona-name">Salamander Lover</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Rancher"><span class="persona-icon-tile"></span><span class="persona-name">Rancher</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Comedian"><span class="persona-icon-tile"></span><span class="persona-name">Comedian</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Yacht Bro"><span class="persona-icon-tile"></span><span class="persona-name">Yacht Bro</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Jetsetter"><span class="persona-icon-tile"></span><span class="persona-name">Jetsetter</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Train Enthusiast"><span class="persona-icon-tile"></span><span class="persona-name">Train Enthusiast</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Can't Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Poop</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Can't Not Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Not Poop</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Bodybuilder"><span class="persona-icon-tile"></span><span class="persona-name">Bodybuilder</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Endurance Athlete"><span class="persona-icon-tile"></span><span class="persona-name">Endurance Athlete</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Tech Maximalist"><span class="persona-icon-tile"></span><span class="persona-name">Tech Maximalist</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Luddite"><span class="persona-icon-tile"></span><span class="persona-name">Luddite</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Strict Carnivore"><span class="persona-icon-tile"></span><span class="persona-name">Strict Carnivore</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Strict Vegan"><span class="persona-icon-tile"></span><span class="persona-name">Strict Vegan</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Loud Car Guy"><span class="persona-icon-tile"></span><span class="persona-name">Loud Car Guy</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Birdwatcher"><span class="persona-icon-tile"></span><span class="persona-name">Birdwatcher</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="New To Welding"><span class="persona-icon-tile"></span><span class="persona-name">New To Welding</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Early Retiree"><span class="persona-icon-tile"></span><span class="persona-name">Early Retiree</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
--        <button class="button-outline small" data-persona="Expecting Parent"><span class="persona-icon-tile"></span><span class="persona-name">Expecting Parent</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Cheapskate"><span class="persona-icon-tile"></span><span class="persona-name">Cheapskate</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="North Oaks Resident"><span class="persona-icon-tile"></span><span class="persona-name">North Oaks Resident</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Bat Fan"><span class="persona-icon-tile"></span><span class="persona-name">Bat Fan</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Salamander Lover"><span class="persona-icon-tile"></span><span class="persona-name">Salamander Lover</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Rancher"><span class="persona-icon-tile"></span><span class="persona-name">Rancher</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Comedian"><span class="persona-icon-tile"></span><span class="persona-name">Comedian</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Yacht Bro"><span class="persona-icon-tile"></span><span class="persona-name">Yacht Bro</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Jetsetter"><span class="persona-icon-tile"></span><span class="persona-name">Jetsetter</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Train Enthusiast"><span class="persona-icon-tile"></span><span class="persona-name">Train Enthusiast</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Can't Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Poop</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Can't Not Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Not Poop</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Bodybuilder"><span class="persona-icon-tile"></span><span class="persona-name">Bodybuilder</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Endurance Athlete"><span class="persona-icon-tile"></span><span class="persona-name">Endurance Athlete</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Tech Maximalist"><span class="persona-icon-tile"></span><span class="persona-name">Tech Maximalist</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Luddite"><span class="persona-icon-tile"></span><span class="persona-name">Luddite</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Strict Carnivore"><span class="persona-icon-tile"></span><span class="persona-name">Strict Carnivore</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Strict Vegan"><span class="persona-icon-tile"></span><span class="persona-name">Strict Vegan</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Loud Car Guy"><span class="persona-icon-tile"></span><span class="persona-name">Loud Car Guy</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Birdwatcher"><span class="persona-icon-tile"></span><span class="persona-name">Birdwatcher</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="New To Welding"><span class="persona-icon-tile"></span><span class="persona-name">New To Welding</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Early Retiree"><span class="persona-icon-tile"></span><span class="persona-name">Early Retiree</span><span class="persona-run-count"></span></button>
-+        <button class="button-outline small" data-persona="Expecting Parent"><span class="persona-icon-tile"></span><span class="persona-name">Expecting Parent</span><span class="persona-run-count"></span></button>
-       </div>
-@@ -191,3 +185,2 @@
-       <button id="confuserButton" class="button-outline">LET CHAOS REIGN</button>
--      <div id="confuserLockLabel"></div>
-       <div id="confuserStatus"></div>
+diff --git b/harness/ui/app-preload.js b/harness/ui/app-preload.js
+new file mode 100644
+index 0000000..7ce6529
+--- /dev/null
++++ b/harness/ui/app-preload.js
+@@ -0,0 +1,29 @@
++// The only functions the page can reach in the main process.
++const { contextBridge, ipcRenderer } = require('electron');
++
++const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
++
++contextBridge.exposeInMainWorld('frankos', {
++  getActivity: call('activity:get'),
++  stopActivity: call('activity:stop'),
++  onActivity: (callback) => ipcRenderer.on('activity:changed', (event, activity) => callback(activity)),
++  startScan: call('scan:start'),
++  copyReport: call('harness:copy-report'),
++  runPersona: call('persona:run'),
++  runAllPersonas: call('persona:run-all'),
++  addPersonaLink: call('persona:add-url'),
++  getPersonaStats: call('stats:get-persona'),
++  getFlaggedStores: call('stats:get-surveillance'),
++  getPrices: call('analyze:run'),
++  getTrackers: call('analyze-trackers:run'),
++  openReport: call('analyze:open-report'),
++  getProfile: call('harness:get-defaults'),
++  findProfiles: call('setup:find-profiles'),
++  saveProfile: call('setup:save'),
++  getBackgroundMode: call('autorun:get-status'),
++  setBackgroundMode: call('autorun:set-enabled'),
++  setRunsPerDay: call('autorun:set-runs-per-day'),
++  canContactAuthor: call('frank:get-status'),
++  sendFlaggedStores: call('frank:submit'),
++  sendFeedback: call('frank:submit-feedback'),
++});
+diff --git b/harness/ui/app.css b/harness/ui/app.css
+new file mode 100644
+index 0000000..a11e068
+--- /dev/null
++++ b/harness/ui/app.css
+@@ -0,0 +1,143 @@
++:root {
++  color-scheme: dark;
++  --page: #191919;
++  --sidebar: #202020;
++  --hover: #2c2c2c;
++  --border: #2f2f2f;
++  --control-border: #6b6b6b;
++  --text: #e3e3e3;
++  --soft: #b8b8b8;
++  --muted: #9b9b9b;
++  --accent: #2383e2;
++  --accent-fill: #1b74cc;
++  --warn: #e0a458;
++  --error: #f08a80;
++  --radius: 6px;
++  --titlebar: 40px;
++  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
++}
++
++* { box-sizing: border-box; }
++[hidden] { display: none !important; }
++
++body {
++  margin: 0;
++  height: 100vh;
++  display: flex;
++  overflow: hidden;
++  background: var(--page);
++  color: var(--text);
++  font: 14px/1.5 var(--font);
++  user-select: none;
++}
++
++:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
++#view:focus { outline: none; }
++::-webkit-scrollbar { width: 12px; }
++::-webkit-scrollbar-thumb { background: #474747; border: 3px solid var(--page); border-radius: 6px; }
++::-webkit-scrollbar-thumb:hover { background: #5f5f5f; }
++
++svg { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
++a { color: inherit; }
++
++/* Sidebar */
++.sidebar { width: 232px; flex: none; padding: 0 8px 8px; background: var(--sidebar); border-right: 1px solid var(--border); overflow-y: auto; }
++.brand { height: var(--titlebar); margin-bottom: 8px; padding: 0 8px; display: flex; align-items: center; gap: 8px; font-weight: 600; -webkit-app-region: drag; }
++.nav-heading { margin: 16px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
++.nav-item { width: 100%; height: 32px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border: 0; border-radius: var(--radius); background: none; color: var(--soft); font: inherit; text-align: left; }
++.nav-item:hover { background: var(--hover); }
++.nav-item[aria-current] { background: var(--hover); color: var(--text); font-weight: 600; }
++.nav-item:focus-visible { outline-offset: -2px; }
++
++/* Main column */
++.content { flex: 1; min-width: 0; display: flex; flex-direction: column; }
++/* 152px leaves room for the window buttons. */
++.topbar { height: var(--titlebar); flex: none; padding: 0 152px 0 16px; display: flex; align-items: center; gap: 8px; color: var(--muted); white-space: nowrap; -webkit-app-region: drag; }
++.topbar b { color: var(--text); font-weight: 400; }
++main { flex: 1; min-height: 0; overflow-y: auto; padding: 32px 32px 64px; scrollbar-gutter: stable; }
++.page { max-width: 752px; margin: 0 auto; }
++h1 { margin: 0 0 8px; font: 700 40px/1.2 'Segoe UI Variable Display', var(--font); letter-spacing: -0.01em; }
++h2 { margin: 40px 0 8px; font-size: 18px; font-weight: 600; }
++p { margin: 0 0 16px; }
++.lead { margin-bottom: 24px; font-size: 16px; color: var(--soft); }
++.muted { color: var(--muted); }
++.small { font-size: 13px; }
++.prose { font-size: 16px; user-select: text; }
++.error { color: var(--error); }
++p.error, p.status { margin: 8px 0 16px; }
++p.error:empty, p.status:empty { margin: 0; }
++.actions { margin: 24px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
++
++/* Controls */
++button, select, input, textarea { font: inherit; color: inherit; }
++.button { height: 32px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; flex: none; border: 1px solid #454545; border-radius: var(--radius); background: transparent; white-space: nowrap; transition: background-color 150ms ease-out; }
++.button:hover { background: var(--hover); }
++.button:active { background: #383838; }
++.button.primary { border-color: transparent; background: var(--accent-fill); color: #fff; font-weight: 600; }
++.button.primary:hover { background: #1767b6; }
++.button.primary:active { background: #135a9f; }
++.button.plain { border-color: transparent; color: var(--soft); }
++.button.icon { width: 32px; padding: 0; }
++.button:disabled { opacity: 0.45; pointer-events: none; }
++.field { display: block; margin: 16px 0; }
++.field > span { display: block; margin-bottom: 4px; font-weight: 600; }
++input[type='text'], textarea, select { width: 100%; padding: 6px 8px; border: 1px solid var(--control-border); border-radius: var(--radius); background: var(--sidebar); user-select: text; }
++select { height: 34px; }
++select:disabled { opacity: 0.45; }
++textarea { min-height: 112px; resize: vertical; display: block; }
++::placeholder { color: var(--muted); }
++.check { display: inline-flex; align-items: center; gap: 8px; }
++.check input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
++.switch { appearance: none; position: relative; width: 36px; height: 20px; margin: 0; flex: none; border-radius: 10px; background: var(--control-border); transition: background-color 150ms ease-out; }
++.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 150ms ease-out; }
++.switch:checked { background: var(--accent); }
++.switch:checked::after { transform: translateX(16px); }
++
++/* Property rows and lists */
++.rows { border-top: 1px solid var(--border); }
++.row { min-height: 48px; padding: 8px 0; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--border); }
++.grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
++.row > svg { color: var(--muted); }
++.row .value { text-align: right; }
++.row select { width: 240px; }
++
++/* Tables */
++table { width: 100%; border-collapse: collapse; user-select: text; }
++th, td { padding: 10px 24px 10px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
++th { padding-top: 6px; padding-bottom: 6px; font-size: 13px; font-weight: 400; color: var(--muted); }
++.number { text-align: right; font-variant-numeric: tabular-nums; }
++.number, td:first-child { overflow-wrap: break-word; }
++.number { white-space: nowrap; }
++th:last-child, td:last-child { padding-right: 0; }
++.higher { color: var(--warn); }
++.empty { padding: 24px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
++.empty p:last-child { margin: 0; }
++details { margin-top: 32px; }
++summary { width: fit-content; padding: 4px 0; color: var(--soft); }
++summary:hover { color: var(--text); }
++
++/* Activity bar */
++.activity { flex: none; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--sidebar); }
++.activity-line { display: flex; align-items: center; gap: 8px; }
++progress { appearance: none; display: block; width: 100%; height: 4px; margin-top: 8px; border: 0; border-radius: 2px; overflow: hidden; }
++progress::-webkit-progress-bar { background: #3a3a3a; }
++progress::-webkit-progress-value { background: var(--accent); transition: width 200ms ease-out; }
++.log { height: 160px; margin-top: 12px; padding: 8px 12px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--page); font-size: 13px; color: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
++
++/* Dialog */
++dialog { width: min(440px, calc(100vw - 32px)); padding: 24px; border: 1px solid #454545; border-radius: 10px; background: #252525; color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / 0.5); }
++dialog::backdrop { background: rgb(0 0 0 / 0.5); }
++dialog h2 { margin-top: 0; }
++dialog .actions { margin-bottom: 0; justify-content: flex-end; }
++
++@media (max-width: 760px) {
++  .sidebar { width: 52px; }
++  .sidebar span, .nav-heading { display: none; }
++  .nav-item, .brand { padding: 0; justify-content: center; }
++  .nav-group + .nav-group { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
++  main { padding: 16px 16px 48px; }
++  h1 { font-size: 32px; }
++  th, td { padding-right: 12px; }
++  .row select { width: 180px; }
++}
++@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+diff --git b/harness/ui/app.html b/harness/ui/app.html
+new file mode 100644
+index 0000000..8e664a4
+--- /dev/null
++++ b/harness/ui/app.html
+@@ -0,0 +1,27 @@
++<!DOCTYPE html>
++<html lang="en">
++<head>
++<meta charset="UTF-8">
++<meta name="viewport" content="width=device-width">
++<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
++<title>FrankOS</title>
++<link rel="stylesheet" href="app.css">
++</head>
++<body>
++  <nav class="sidebar" aria-label="Main">
++    <div class="brand">
++      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5c0 4-3 6.5-7 8-4-1.5-7-4-7-8z"></path><path d="M8 11.5c1.5-3 2.5-3 4 0 1.5-3 2.5-3 4 0"></path></svg>
++      <span>FrankOS</span>
++    </div>
++    <div id="nav"></div>
++  </nav>
++  <div class="content">
++    <header class="topbar" id="breadcrumb"></header>
++    <main id="view" tabindex="-1"></main>
++    <section class="activity" id="activity" aria-label="Current activity" hidden></section>
++  </div>
++  <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
++  <script src="persona-icons.js"></script>
++  <script src="app.js"></script>
++</body>
++</html>
+diff --git b/harness/ui/app.js b/harness/ui/app.js
+new file mode 100644
+index 0000000..26345ee
+--- /dev/null
++++ b/harness/ui/app.js
+@@ -0,0 +1,466 @@
++// The whole window: a sidebar, one view at a time, and the activity bar.
++// Everything it knows comes from the main process through window.frankos.
++const api = window.frankos;
++const $ = (id) => document.getElementById(id);
++
++// From Lucide (ISC license).
++const ICONS = {
++  home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-8h6v8"/>',
++  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
++  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
++  dollar: '<path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
++  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
++  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
++  settings: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
++  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
++  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
++  close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
++};
++
++// ---------- Building blocks ----------
++
++// Text always goes in as text, never as HTML.
++function h(tag, props, ...children) {
++  const element = Object.assign(document.createElement(tag), props);
++  element.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
++  return element;
++}
++
++function icon(paths) {
++  const template = document.createElement('template');
++  template.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
++  return template.content.firstChild;
++}
++
++const button = (text, onclick, className = '') => h('button', { type: 'button', className: `button ${className}`, onclick }, text);
++// Starts a scan or persona, so it's off while another one runs.
++function startButton(text, onclick, className) {
++  const element = button(text, onclick, className);
++  element.dataset.starts = '';
++  element.disabled = !!activity?.running;
++  return element;
++}
++// A line that screen readers announce when its text changes.
++function liveText(tag, className, role) {
++  const element = h(tag, { className });
++  element.setAttribute('role', role);
++  return element;
++}
++const errorLine = () => liveText('p', 'error', 'alert');
++const withNote = (text, note) => [h('div', {}, text), note && h('div', { className: 'muted small' }, note)];
++const heading = (title, lead) => [h('h1', {}, title), lead && h('p', { className: 'lead' }, lead)];
++const row = (title, note, ...end) => h('div', { className: 'row' }, h('div', { className: 'grow' }, withNote(title, note)), end);
++const empty = (text, action) => h('div', { className: 'empty' }, h('p', { className: 'muted' }, text), action);
++
++// columns: [title, className]. rows: arrays of cells.
++function table(columns, rows) {
++  return h('table', {},
++    h('thead', {}, h('tr', {}, columns.map(([title, className = '']) => h('th', { className, scope: 'col' }, title)))),
++    h('tbody', {}, rows.map((cells) => h('tr', {}, cells.map((cell, i) => h('td', { className: columns[i][1] || '' }, cell))))));
++}
++
++const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
++const money = (value) => (value === null || value === undefined ? 'None found' : `$${value.toFixed(2)}`);
++const dateText = (timestamp) => new Date(timestamp).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
++
++// ---------- Activity bar ----------
++
++let activity = null;
++let dismissed = false;
++let logOpen = false;
++
++function showActivity(next) {
++  const justStarted = next?.running && !activity?.running;
++  const justFinished = activity?.running && !next?.running;
++  activity = next;
++  if (justStarted) dismissed = false;
++  document.querySelectorAll('[data-starts]').forEach((element) => { element.disabled = !!activity?.running; });
++  drawActivity();
++  // Fresh numbers, but leave pages with typed text alone.
++  if (justFinished && ['overview', 'personas', 'prices', 'trackers', 'flagged'].includes(currentView)) open(currentView, true);
++}
++
++// Built once, then updated, so buttons keep keyboard focus as progress arrives.
++const bar = {
++  title: h('b', {}),
++  status: liveText('div', 'small', 'status'),
++  progress: h('progress', { ariaLabel: 'Progress' }),
++  log: h('div', { className: 'log', tabIndex: 0 }),
++  details: button('', () => { logOpen = !logOpen; drawActivity(); }, 'plain'),
++  stop: button('Stop', () => api.stopActivity()),
++  copy: button('Copy report', async () => {
++    const result = await api.copyReport();
++    bar.copy.textContent = result.ok ? 'Copied' : 'Could not copy';
++    setTimeout(() => { bar.copy.textContent = 'Copy report'; }, 2000);
++  }),
++  results: button('View prices', () => open('prices')),
++  close: h('button', { type: 'button', className: 'button plain icon', ariaLabel: 'Dismiss', onclick: () => { dismissed = true; drawActivity(); } }, icon(ICONS.close)),
++};
++$('activity').append(
++  h('div', { className: 'activity-line' }, h('div', { className: 'grow' }, bar.title, bar.status), bar.details, bar.copy, bar.results, bar.stop, bar.close),
++  bar.progress,
++  bar.log
++);
++
++function drawActivity() {
++  $('activity').hidden = !activity || dismissed;
++  if (!activity) return;
++  const { title, running, stopping, current, total, log, message, failed, hasReport } = activity;
++  const progressText = total ? `${current} of ${plural(total, 'page')} done` : 'Starting…';
++  const status = running ? (stopping ? 'Stopping after this page…' : progressText) : message;
++  bar.title.textContent = title;
++  // Only on change, so screen readers don't repeat it for every log line.
++  if (bar.status.textContent !== status) bar.status.textContent = status;
++  bar.status.className = `small ${failed ? 'error' : 'muted'}`;
++  bar.progress.hidden = !running;
++  bar.progress.max = total || 1;
++  bar.progress.value = current;
++  bar.stop.hidden = !running;
++  bar.stop.disabled = stopping;
++  bar.copy.hidden = bar.results.hidden = running || !hasReport;
++  bar.close.hidden = running;
++  bar.details.textContent = logOpen ? 'Hide details' : 'Details';
++  bar.details.setAttribute('aria-expanded', logOpen);
++  bar.log.hidden = !logOpen;
++  if (logOpen) {
++    const atEnd = bar.log.scrollHeight - bar.log.scrollTop - bar.log.clientHeight < 24;
++    bar.log.textContent = log.join('\n') || 'Nothing yet.';
++    if (atEnd) bar.log.scrollTop = bar.log.scrollHeight;
++  }
++}
++
++// Runs an action that can answer { ok: false, error } and shows the error.
++async function start(action, errorElement) {
++  errorElement.textContent = '';
++  const result = await action();
++  if (!result.ok) errorElement.textContent = result.error;
++}
++
++// ---------- Views ----------
++
++let profiles = null;
++const findProfiles = () => (profiles ??= api.findProfiles().catch(() => []));
++const isSaved = (saved) => (profile) => profile.dir === saved.chromeProfileDir && profile.folder === saved.chromeProfileDirectoryName;
++
++async function overview() {
++  const [prices, trackers, flagged, personas, background, profile] = await Promise.all([
++    api.getPrices(), api.getTrackers(), api.getFlaggedStores(), api.getPersonaStats(), api.getBackgroundMode(), api.getProfile(),
++  ]);
++  const error = errorLine();
++  const value = (text) => h('div', { className: 'value' }, text);
++  const profileName = value(profile.chromeProfileDir ? profile.chromeProfileDirectoryName : 'Not set');
++  findProfiles().then((found) => {
++    const match = found.find(isSaved(profile));
++    if (match) profileName.textContent = match.label;
++  });
++  const view = (name, text = 'View') => Object.assign(button(text, () => open(name), 'plain'), { ariaLabel: `${text} ${VIEWS[name].title.toLowerCase()}` });
++  return [
++    heading('Overview', 'See whether stores charge you differently, and give ad trackers a false picture of who you are.'),
++    h('div', { className: 'actions' },
++      startButton('Scan prices', () => start(() => api.startScan({ links: null, saveReport: true }), error), 'primary'),
++      button('Browse personas', () => open('personas'))),
++    error,
++    h('h2', {}, 'Results'),
++    h('div', { className: 'rows' },
++      row('Last scan', null, value(prices.runs[0] ? dateText(prices.runs[0].timestamp) : 'Never'), view('scan')),
++      row('Price differences', null, value(prices.highlights.length), view('prices')),
++      row('Trackers that only appear for you', null, value(trackers.realOnlyTrackers.length), view('trackers')),
++      row('Flagged stores', null, value(flagged.count), view('flagged')),
++      row('Pages visited by personas', null, value(personas.pagesVisitedAllTime.toLocaleString()), view('personas'))),
++    h('h2', {}, 'Setup'),
++    h('div', { className: 'rows' },
++      row('Browser profile', null, profileName, view('settings', 'Change')),
++      row('Background mode', null, value(background.enabled ? 'On' : 'Off'), view('settings', 'Change'))),
++  ];
++}
++
++async function scan() {
++  const { defaultUrlCount } = await api.getProfile();
++  const error = errorLine();
++  const linkError = errorLine();
++  const save = h('input', { type: 'checkbox', checked: true });
++  const links = h('textarea', { placeholder: 'https://www.example.com/product', spellcheck: false });
++  const ownLinks = () =>
++    links.value.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => (/^[a-z]+:/i.test(line) ? line : `https://${line}`));
++  return [
++    heading('Price scan', 'Opens each store twice, once with a copy of your browser profile and once as a stranger, then compares the prices and trackers.'),
++    h('label', { className: 'check' }, save, 'Save the report'),
++    h('h2', {}, 'Popular stores'),
++    h('p', { className: 'muted' }, `Checks ${defaultUrlCount} products plus flights, hotels and car rental, and looks at related products too. A full scan can take an hour or more. You can stop at any time and keep the results so far.`),
++    startButton('Scan popular stores', () => start(() => api.startScan({ links: null, saveReport: save.checked }), error), 'primary'),
++    error,
++    h('h2', {}, 'Your own links'),
++    h('label', { className: 'field' }, h('span', {}, 'Product links, one per line'), links),
++    startButton('Check these links', () => start(() => api.startScan({ links: ownLinks(), saveReport: save.checked }), linkError)),
++    linkError,
++  ];
++}
++
++function addSiteDialog(persona) {
++  const error = errorLine();
++  const input = h('input', { type: 'text', placeholder: 'https://www.example.com', spellcheck: false });
++  const form = h('form', {},
++    h('h2', { id: 'dialogTitle' }, `Add a site for ${persona.label}`),
++    h('label', { className: 'field' }, h('span', {}, 'Web address'), input),
++    error,
++    h('div', { className: 'actions' }, button('Cancel', () => $('dialog').close()), h('button', { className: 'button primary' }, 'Add site')));
++  form.addEventListener('submit', async (event) => {
++    event.preventDefault();
++    const result = await api.addPersonaLink(persona.name, input.value);
++    if (result.ok) $('dialog').close();
++    else error.textContent = result.error;
++  });
++  $('dialog').replaceChildren(form);
++  $('dialog').showModal();
++  input.focus();
++}
++
++async function personas() {
++  const { personas: list } = await api.getPersonaStats();
++  const error = errorLine();
++  return [
++    heading('Personas', 'Each persona browses real sites in its own separate browser profile, so trackers see interests that aren’t yours.'),
++    h('div', { className: 'actions' },
++      startButton('Run all personas', () => start(api.runAllPersonas, error), 'primary'),
++      h('span', { className: 'muted' }, 'Mixes pages from all of them. Takes over an hour.')),
++    error,
++    h('div', { className: 'rows' }, list.map((persona) =>
++      h('div', { className: 'row' },
++        icon(PERSONA_ICONS[persona.name]),
++        h('div', { className: 'grow' }, withNote(persona.label, persona.about)),
++        persona.runs > 0 && h('span', { className: 'muted small' }, plural(persona.runs, 'run')),
++        h('button', { type: 'button', className: 'button plain icon', title: 'Add a site', ariaLabel: `Add a site for ${persona.label}`, onclick: () => addSiteDialog(persona) }, icon(ICONS.plus)),
++        Object.assign(startButton('Run', () => start(() => api.runPersona(persona.name), error)), { ariaLabel: `Run ${persona.label}` })))),
++  ];
++}
++
++// Products are saved by link, so take a readable name from the address.
++function productName(label) {
++  const match = /^product price \((https?:.+?)\)( .*)?$/.exec(label);
++  if (!match || !URL.canParse(match[1])) return [label.replace(/ → deeper (\d+)$/, ', related product $1').replace('→', ' to ').replace(' — ', ', '), null];
++  const url = new URL(match[1]);
++  const related = /deeper (\d+)/.exec(match[2] || '');
++  const slug = url.pathname.split('/').filter((part) => /[a-z]{3,}-.*[a-z]{3,}/i.test(part)).sort((a, b) => b.length - a.length)[0];
++  const words = slug ? slug.replace(/\.html?$/, '').split('-').join(' ') : 'Product page';
++  const name = words.length > 60 ? `${words.slice(0, 60).trim()}…` : words;
++  return [name.charAt(0).toUpperCase() + name.slice(1), url.hostname.replace(/^www\./, '') + (related ? `, related product ${related[1]}` : '')];
++}
++
++function gap(amount) {
++  if (amount === null) return 'No data';
++  if (Math.abs(amount) < 1) return 'Same';
++  return h('span', { className: amount > 0 ? 'higher' : '' }, `${money(Math.abs(amount))} ${amount > 0 ? 'more' : 'less'}`);
++}
++
++function seen({ cheapestGapPersistence: cheapest, highestGapPersistence: highest }) {
++  const pattern = [cheapest, highest].find((item) => item.persistent);
++  if (pattern) return `${pattern.majorityCount} of ${plural(pattern.runsWithData, 'scan')}`;
++  return Math.max(cheapest.runsWithData, highest.runsWithData) < 2 ? 'Once' : 'Not consistent';
++}
++
++const scanFirst = (text) => empty(text, button('Go to price scan', () => open('scan'), 'primary'));
++
++async function prices() {
++  const { products, highlights, runs } = await api.getPrices();
++  const title = heading('Prices', 'What you were shown compared with a stranger. Differences under $1 are ignored.');
++  if (runs.length === 0) return [title, scanFirst('No saved scans yet.')];
++  return [
++    title,
++    highlights.length === 0
++      ? empty('No price differences found so far.')
++      : table([['Product'], ['Cheapest option', 'number'], ['Priciest option', 'number'], ['Seen', 'number']],
++          highlights.map((item) => [withNote(...productName(item.label)), gap(item.cheapestGap), gap(item.highestGap), seen(item)])),
++    h('h2', {}, 'Saved scans'),
++    h('div', { className: 'rows' }, runs.map((run) =>
++      row(dateText(run.timestamp), plural(run.productCount, 'page'), button('Open report', () => api.openReport(run.outPath), 'plain')))),
++    h('details', {}, h('summary', {}, `All ${plural(products.length, 'product')}`),
++      table([['Product'], ['You', 'number'], ['Stranger', 'number'], ['Your price over time', 'number']],
++        products.map(({ label, latest, realTrend }) => [
++          withNote(...productName(label)), money(latest.realPrice), money(latest.freshPrice),
++          { up: 'Up', down: 'Down', steady: 'Steady' }[realTrend] || 'Needs 2 scans',
++        ]))),
++  ];
++}
++
++async function trackers() {
++  const result = await api.getTrackers();
++  const title = heading('Trackers', 'These appeared in your own profile but never for a stranger, which can mean they recognize you.');
++  if (result.uniqueTrackerCount === 0) return [title, scanFirst('No trackers recorded yet.')];
++  const favored = result.personaWeights.filter((persona) => persona.weight > 1);
++  return [
++    title,
++    result.realOnlyTrackers.length === 0
++      ? empty('No trackers appear only for you.')
++      : table([['Company'], ['What it does'], ['Pages', 'number']],
++          result.realOnlyTrackers.map((tracker) => [withNote(tracker.company, tracker.domain), withNote(tracker.category, tracker.description), tracker.realCount])),
++    h('h2', {}, 'All trackers by type'),
++    h('p', { className: 'muted' }, `${plural(result.uniqueTrackerCount, 'different tracker')} in ${plural(result.runCount, 'scan')}. The numbers count how often each type loaded.`),
++    table([['Type'], ['You', 'number'], ['Stranger', 'number']],
++      result.categoryBreakdown.map((item) => [withNote(item.category, item.description), item.realCount, item.freshCount])),
++    favored.length > 0 && [
++      h('h2', {}, 'Personas picked more often'),
++      h('p', { className: 'muted' }, 'Background mode prefers these because their sites load the same trackers that follow you.'),
++      table([['Persona'], ['Shared trackers']], favored.map((persona) => [persona.name, persona.overlapDomains.join(', ')])),
++    ],
++  ];
++}
++
++function flagReasons(reason) {
++  if (!reason) return ['No details were recorded'];
++  const { trackers: scripts = [], signals = [], realPrice, freshPrice, structuredPrice, renderedPrice } = reason;
++  const lines = [];
++  if (realPrice != null && freshPrice != null) lines.push(`Showed you ${money(realPrice)} and a stranger ${money(freshPrice)}`);
++  if (scripts.length > 0) lines.push(`Loads a personalization or pricing script: ${scripts.join(', ')}`);
++  if (signals.includes('cookie_varies')) lines.push('The page changes depending on your cookies');
++  if (structuredPrice != null && renderedPrice != null) lines.push(`Listed ${money(structuredPrice)} but displayed ${money(renderedPrice)}`);
++  return lines;
++}
++
++async function flagged() {
++  const [{ flaggedDomains, reasons }, contact] = await Promise.all([api.getFlaggedStores(), api.canContactAuthor()]);
++  const title = heading('Flagged stores', 'Stores that showed signs of personalized pricing. A sign isn’t proof that you were charged more.');
++  if (flaggedDomains.length === 0) return [title, scanFirst('No stores flagged yet.')];
++  const status = liveText('p', 'muted status', 'status');
++  const send = button('Send list to FrankOS’s author', async () => {
++    send.disabled = true;
++    const result = await api.sendFlaggedStores();
++    send.disabled = false;
++    status.textContent = result.ok ? `Sent ${plural(result.count, 'store')}.` : `Could not send the list. ${result.error}`;
++  });
++  return [
++    title,
++    table([['Store'], ['Why']], flaggedDomains.map((domain) => [domain, flagReasons(reasons[domain]).map((line) => h('div', {}, line))])),
++    contact.configured && h('div', { className: 'actions' }, send),
++    status,
++  ];
++}
++
++async function settings() {
++  const [saved, background] = await Promise.all([api.getProfile(), api.getBackgroundMode()]);
++  const error = errorLine();
++  const status = liveText('span', 'muted', 'status');
++  const select = h('select', { disabled: true, ariaLabel: 'Browser profile' }, new Option('Looking for browsers…'));
++  const folder = h('input', { type: 'text', value: saved.chromeProfileDir, spellcheck: false });
++  const name = h('input', { type: 'text', value: saved.chromeProfileDirectoryName, spellcheck: false });
++  const save = async (chromeProfileDir, chromeProfileDirectoryName) => {
++    const result = await api.saveProfile({ chromeProfileDir, chromeProfileDirectoryName });
++    error.textContent = result.ok ? '' : result.error;
++    status.textContent = result.ok ? 'Saved' : '';
++  };
++  const custom = h('div', { hidden: true },
++    h('label', { className: 'field' }, h('span', {}, 'Folder that holds the profile'), folder),
++    h('label', { className: 'field' }, h('span', {}, 'Profile folder name'), name),
++    h('p', { className: 'muted small' }, 'To find these, open chrome://version, edge://version or about:profiles in your browser. The last part of the profile path is the name, and the rest is the folder.'),
++    button('Save profile', () => save(folder.value, name.value)));
++  findProfiles().then((found) => {
++    const match = found.findIndex(isSaved(saved));
++    const useOther = !!saved.chromeProfileDir || found.length === 0;
++    select.replaceChildren(
++      ...(match === -1 && !useOther ? [new Option('Choose a profile', '')] : []),
++      ...found.map((profile, i) => new Option(i === 0 ? `${profile.label} (most used)` : profile.label, i)),
++      new Option('Other…', 'other'));
++    select.value = match !== -1 ? match : useOther ? 'other' : '';
++    custom.hidden = select.value !== 'other';
++    select.disabled = false;
++    select.onchange = () => {
++      status.textContent = '';
++      custom.hidden = select.value !== 'other';
++      const profile = found[select.value];
++      if (profile) save(profile.dir, profile.folder);
++    };
++  });
++
++  const runs = h('select', { ariaLabel: 'Runs per day', disabled: !background.enabled, onchange: () => api.setRunsPerDay(Number(runs.value)) },
++    [[2, '2'], [5, '5'], [10, '10'], [98, '98'], [1000, 'No limit']].map(([count, text]) => new Option(text, count)));
++  runs.value = background.runsPerDay;
++  const toggle = h('input', {
++    type: 'checkbox', className: 'switch', checked: background.enabled, ariaLabel: 'Run personas while you’re away',
++    onchange: async () => { runs.disabled = !(await api.setBackgroundMode(toggle.checked)).enabled; },
++  });
++  toggle.setAttribute('role', 'switch');
++  return [
++    heading('Settings'),
++    h('h2', {}, 'Browser'),
++    h('div', { className: 'rows' }, row('Browser profile', 'Scans use a copy of it. Personas use the same browser but never this profile.', status, select)),
++    custom,
++    error,
++    h('h2', {}, 'Background mode'),
++    h('div', { className: 'rows' },
++      row('Run personas while you’re away', 'Picks one at random each time your computer is idle.', toggle),
++      row('Runs per day', 'Runs are spaced at least 5 minutes apart.', runs)),
++  ];
++}
++
++async function about() {
++  const contact = await api.canContactAuthor();
++  const message = h('textarea', {});
++  const status = liveText('p', 'muted status', 'status');
++  const send = button('Send feedback', async () => {
++    send.disabled = true;
++    const result = await api.sendFeedback(message.value);
++    send.disabled = false;
++    if (result.ok) message.value = '';
++    status.textContent = result.ok ? 'Feedback sent.' : `Could not send it. ${result.error}`;
++  });
++  const section = (title, text) => [h('h2', {}, title), h('p', { className: 'prose' }, text)];
++  const link = (text, href) => h('p', {}, h('a', { href, target: '_blank' }, text));
++  return [
++    heading('About', 'FrankOS compares the prices stores show you and confuses the trackers that build a profile of you. This is an unofficial Windows version.'),
++    section('What stays on your computer', 'Scans, reports, persona profiles and statistics. FrankOS also counts recent visits in your browser history to find your most used profile. None of this is uploaded.'),
++    section('What goes online', 'Scans and personas visit real websites from your home connection, and personas sometimes search DuckDuckGo for new sites. FrankOS checks GitHub for updates about every 6 hours. Flagged stores and feedback are only sent when you click the button.'),
++    section('What it never does', 'It never changes your real browser profile, creates accounts, submits forms, clicks ads or buys anything.'),
++    contact.configured && [
++      h('h2', {}, 'Feedback'),
++      h('label', { className: 'field' }, h('span', {}, 'Message to FrankOS’s original author'), message),
++      send,
++      status,
++    ],
++    h('h2', {}, 'Links'),
++    link('Windows version on GitHub', 'https://github.com/silicateee/frankos-releases'),
++    link('Support the original author', 'https://buymeacoffee.com/frankos'),
++  ];
++}
++
++// ---------- Navigation ----------
++
++const GROUPS = [
++  [null, [['overview', 'Overview', 'home', overview], ['scan', 'Price scan', 'search', scan], ['personas', 'Personas', 'users', personas]]],
++  ['Results', [['prices', 'Prices', 'dollar', prices], ['trackers', 'Trackers', 'eye', trackers], ['flagged', 'Flagged stores', 'flag', flagged]]],
++  ['App', [['settings', 'Settings', 'settings', settings], ['about', 'About', 'info', about]]],
++];
++const VIEWS = {};
++let currentView = null;
++
++for (const [group, items] of GROUPS) {
++  $('nav').append(h('div', { className: 'nav-group' }, group && h('div', { className: 'nav-heading' }, group), items.map(([id, title, iconName, render]) => {
++    const item = h('button', { type: 'button', className: 'nav-item', title, onclick: () => open(id) }, icon(ICONS[iconName]), h('span', {}, title));
++    VIEWS[id] = { group, title, render, item };
++    return item;
++  })));
++}
++
++async function open(id, refresh = false) {
++  currentView = id;
++  const { group, title, render } = VIEWS[id];
++  for (const view of Object.values(VIEWS)) view.item.removeAttribute('aria-current');
++  VIEWS[id].item.setAttribute('aria-current', 'page');
++  $('breadcrumb').replaceChildren(...(group ? [h('span', {}, group), h('span', {}, '/')] : []), h('b', {}, title));
++  let content;
++  try {
++    content = await render();
++  } catch (err) {
++    content = [heading(title), h('p', { className: 'error' }, `This page could not be loaded. ${err.message}`), button('Try again', () => open(id))];
++  }
++  // Another page was opened while this one loaded.
++  if (currentView !== id) return;
++  const scrollTop = refresh ? $('view').scrollTop : 0;
++  $('view').replaceChildren(h('div', { className: 'page' }, content));
++  $('view').scrollTop = scrollTop;
++}
++
++api.onActivity(showActivity);
++(async () => {
++  const [current, profile] = await Promise.all([api.getActivity(), api.getProfile()]);
++  showActivity(current);
++  open(profile.chromeProfileDir ? 'overview' : 'settings');
++})();
 diff --git a/harness/ui/main.js b/harness/ui/main.js
-index 1a7a3dd..edcb2d0 100644
+index 1a7a3dd..1bbc5a5 100644
 --- a/harness/ui/main.js
 +++ b/harness/ui/main.js
 @@ -52,4 +52,4 @@ const { loadBaselineStats, computeStreak: computeBaselineStreak } = require('../
@@ -297,49 +955,306 @@ index 1a7a3dd..edcb2d0 100644
 +const { getBrowser } = require('../../lib/browser');
 +const { findProfiles } = require('../../lib/find-profiles');
  const { openPersonaContext, visitOneSite } = require('../../lib/persona-runtime');
-@@ -289,2 +289,14 @@ function confuserStatus() {
+@@ -65,5 +65,6 @@ const {
+ const { loadPersonaStats, recordPersonaActivity, recordPersonaRun, computeStreak: computePersonaStreak } = require('../../lib/persona-stats');
++const { PERSONA_LABELS, personaLabel } = require('../../lib/persona-labels');
+ const { addOverrideUrl } = require('../../lib/persona-url-overrides');
+ const { loadAutorunSettings, saveAutorunEnabled, saveRunsPerDay } = require('../../lib/autorun-settings');
+-const { loadRemovedCounts, clearRemovedCount } = require('../../lib/persona-removed-tracker');
++const { clearRemovedCount } = require('../../lib/persona-removed-tracker');
+ const { recordUrlOutcome } = require('../../lib/persona-url-health');
+@@ -92,12 +93,2 @@ const salamanderLover = require('../../engine/salamander-lover-session');
  
+-// The daily budget for sessions the operator starts by hand from this
+-// window: "Put on a persona" uses one, and The Great Confuser uses one
+-// per persona it touches. Counted in engine/session-count.json.
+-// Background Mode does NOT draw from this budget -- it has its own
+-// separate daily count and its own runs-per-day limit (see
+-// engine/main.js and lib/autorun-settings.js), so a busy background day
+-// never locks the operator out of running a persona by hand.
+-const SESSION_COUNT_FILE = userDataPath('engine', 'session-count.json');
+-const MAX_SESSIONS_PER_DAY = 10;
+-
+ // Same folder harness/analyze.js reads from — kept here too so
+@@ -200,4 +191,6 @@ const MAX_VISIT_GAP_MS = 30 * 1000;
+ 
+-function sleep(ms) {
+-  return new Promise((resolve) => setTimeout(resolve, ms));
++// Ends early when the person clicks Stop.
++async function pauseBetweenPages() {
++  const until = Date.now() + MIN_VISIT_GAP_MS + Math.random() * (MAX_VISIT_GAP_MS - MIN_VISIT_GAP_MS);
++  while (Date.now() < until && !activity.stopping) await new Promise((resolve) => setTimeout(resolve, 250));
+ }
+@@ -217,3 +210,3 @@ function sleep(ms) {
+ // every run, this only leans which pages and which order, so a run that
+-// gets cut short (the daily session cap, the operator cancelling) is
++// gets cut short is
+ // more likely to have already reached the pages that matter more.
+@@ -237,8 +230,3 @@ function buildConfuserQueue() {
+ 
+-// Same plain-language description progress.js's own copy renders on the
+-// roster page -- duplicated here rather than shared, since progress.js
+-// runs in the renderer with no Node access (it only ever talks to this
+-// process over IPC, per preload.js), so it can't require() a module this
+-// file could export instead. Null for a domain caught before reasons
+-// were recorded, so an old catch still sends, just without a reason.
++// Null for a domain caught before reasons were recorded.
+ function describeSurveillanceReason(reason) {
+@@ -261,28 +249,12 @@ function describeSurveillanceReason(reason) {
+ 
+-function todayKey() {
+-  return new Date().toDateString();
+-}
+-
+-function loadSessionsToday() {
 +// First start: use the most used browser profile. If none can be found, the
 +// window opens on Settings instead.
 +async function autoSetup() {
 +  if (!needsSetup()) return;
-+  try {
+   try {
+-    const saved = JSON.parse(fs.readFileSync(SESSION_COUNT_FILE, 'utf8'));
+-    if (saved.day === todayKey()) return saved.count;
 +    const [profile] = await findProfiles();
 +    if (profile) saveLocalProfileConfig(profile.dir, profile.folder);
-+  } catch (err) {
+   } catch (err) {
+-    // No count file yet, or today's date doesn't match what's saved —
+-    // either way, today starts at 0.
 +    console.error('Could not find a browser profile:', err.message);
-+  }
+   }
+-  return 0;
+-}
+-
+-function saveSessionsToday(count) {
+-  fs.writeFileSync(SESSION_COUNT_FILE, JSON.stringify({ day: todayKey(), count }));
+-}
+-
+-function confuserStatus() {
+-  const sessionsToday = loadSessionsToday();
+-  return {
+-    sessionsToday,
+-    maxSessionsPerDay: MAX_SESSIONS_PER_DAY,
+-    remaining: Math.max(0, MAX_SESSIONS_PER_DAY - sessionsToday),
+-  };
+ }
+@@ -291,6 +263,12 @@ function createWindow() {
+   const win = new BrowserWindow({
+-    width: 820,
+-    height: 820,
++    width: 1080,
++    height: 760,
++    minWidth: 480,
++    minHeight: 480,
++    backgroundColor: '#191919',
++    // app.css leaves room for the window buttons; keep color and height in step.
++    titleBarStyle: 'hidden',
++    titleBarOverlay: { color: '#191919', symbolColor: '#e3e3e3', height: 40 },
+     webPreferences: {
+-      preload: path.join(__dirname, 'preload.js'),
++      preload: path.join(__dirname, 'app-preload.js'),
+       contextIsolation: true,
+@@ -305,9 +283,6 @@ function createWindow() {
+   win.webContents.setWindowOpenHandler(({ url }) => {
+-    shell.openExternal(url);
++    if (/^https?:/.test(url)) shell.openExternal(url);
+     return { action: 'deny' };
+   });
+-  // First boot (or anytime the Chrome profile settings have been
+-  // cleared/never set) lands on the settings page instead of the scan
+-  // page — there's nothing useful to do here until that's filled in.
+-  win.loadFile(path.join(__dirname, needsSetup() ? 'settings.html' : 'index.html'));
++  win.loadFile(path.join(__dirname, 'app.html'));
+   return win;
+@@ -361,11 +336,28 @@ function showWindow() {
+ 
+-// Same idea as showWindow(), but for the app menu's "About FrankOS" --
+-// makes sure the window exists and is focused, then navigates it to the
+-// About page specifically rather than whatever it would normally open to.
+-function showAboutPage() {
+-  const window = showWindow();
+-  window.loadFile(path.join(__dirname, 'about.html'));
+-  return window;
++// The scan or persona run in progress, or the last one finished. Kept here
++// rather than in the page, so closing the window doesn't stop or lose it.
++let activity = null;
++
++function updateActivity(changes) {
++  Object.assign(activity, changes);
++  if (win && !win.isDestroyed()) win.webContents.send('activity:changed', activity);
 +}
 +
- function createWindow() {
-@@ -293,2 +305,5 @@ function createWindow() {
-     height: 820,
-+    // styles.css draws the title bar (body::before); keep color and height in step.
-+    titleBarStyle: 'hidden',
-+    titleBarOverlay: { color: '#002d5d', symbolColor: '#ffffff', height: 36 },
-     webPreferences: {
-@@ -393,2 +408,4 @@ function registerIpcHandlers() {
++function logActivity(line) {
++  updateActivity({ log: [...activity.log, line.trim()].slice(-300) });
+ }
+ 
++// work() returns { message, failed } for the person to read.
++function startActivity(kind, title, work) {
++  if (activity && activity.running) return { ok: false, error: `${activity.title} is still running. Stop it first.` };
++  activity = { kind, title, running: true, stopping: false, current: 0, total: 0, log: [], message: '', failed: false, hasReport: false };
++  updateActivity({});
++  withCapturedConsole(logActivity, work)
++    .catch((err) => ({ message: err.message.split('\n')[0], failed: true }))
++    .then((result) => updateActivity({ running: false, ...result }));
++  return { ok: true };
++}
++
++const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
++
+ // Path of the most recently saved report, so the "copy to clipboard"
+@@ -393,2 +385,4 @@ function registerIpcHandlers() {
  
 +  ipcMain.handle('setup:find-profiles', () => findProfiles());
 +
    ipcMain.handle('setup:save', (event, values) => {
-@@ -396,3 +413,3 @@ function registerIpcHandlers() {
+@@ -396,3 +390,3 @@ function registerIpcHandlers() {
      if (!chromeProfileDir) {
 -      return { ok: false, error: 'Chrome profile folder is required.' };
 +      return { ok: false, error: 'Profile folder is required.' };
      }
-@@ -408,3 +425,4 @@ function registerIpcHandlers() {
+@@ -402,9 +396,6 @@ function registerIpcHandlers() {
+ 
+-  // Same two checks harness:run already needed before it could start --
+-  // pulled out so harness:precheck (below) can run them instantly, on
+-  // the page the operator is still looking at, before it ever navigates
+-  // away and loses the chance to show an error there.
+   function getRunValidationError() {
      if (isChromeRunning()) {
 -      return 'Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and try again.';
 +      const { name } = getBrowser();
-+      return `${name} is running. Quit it completely (check the system tray, and Task Manager if it keeps running in the background) and try again.`;
++      return `${name} is running. Quit it completely, including its system tray icon, and try again. If it's still running, end it in Task Manager.`;
      }
-@@ -412,3 +430,3 @@ function registerIpcHandlers() {
+@@ -412,3 +403,3 @@ function registerIpcHandlers() {
      if (!freshConfig.chromeProfileDir || freshConfig.chromeProfileDir === 'REPLACE_ME') {
 -      return 'Chrome profile folder isn\'t set up yet — use the Edit link to set it up first.';
-+      return 'No browser profile is set up yet — choose one in Menu > Settings first.';
++      return 'No browser profile is set up yet. Choose one in Settings.';
      }
-@@ -581,7 +599,3 @@ function registerIpcHandlers() {
+@@ -417,76 +408,34 @@ function registerIpcHandlers() {
+ 
+-  // baseline.js/spy.js await this, and only navigate to index.html (and
+-  // fire harness:run) once it comes back ok -- otherwise Chrome-running
+-  // or no-profile-configured shows up as a stuck spinner instead of the
+-  // error message. See the comment on harness:run below for why that
+-  // race exists: harness:run's own broadcast of the same error arrives
+-  // too fast for a page that has already navigated away to catch it.
+-  ipcMain.handle('harness:precheck', () => {
+-    const error = getRunValidationError();
+-    return error ? { ok: false, error } : { ok: true };
+-  });
++  ipcMain.handle('activity:get', () => activity);
+ 
+-  // Set while a scan (baseline or Catch AI Pricers -- both go through
+-  // harness:run) is in progress, so harness:cancel has something to flip.
+-  // Its own flag, separate from persona/confuser's cancelRequested above
+-  // -- a scan and a persona/Confuser run can't overlap either (the window
+-  // disables every other button while one's active), but there's no
+-  // reason to tie two otherwise-unrelated cancel switches to the same
+-  // variable.
+-  let scanCancelRequested = false;
+-
+-  ipcMain.handle('harness:cancel', () => {
+-    scanCancelRequested = true;
+-    return { ok: true };
++  ipcMain.handle('activity:stop', () => {
++    if (activity && activity.running) updateActivity({ stopping: true });
+   });
+ 
+-  ipcMain.handle('harness:run', async (event, formValues) => {
+-    // The page that clicked "Scan now" (baseline.html/spy.html) has
+-    // already run harness:precheck before calling this, so in practice
+-    // this fails here only in the narrow window between that check and
+-    // this one (e.g. Chrome launched in between) -- worth keeping as a
+-    // safety net, but no longer the primary way an operator finds out
+-    // Chrome needs to be closed. This page navigates back to index.html
+-    // right away rather than waiting here -- by the time this resolves,
+-    // that page is usually already gone. So every exit path also
+-    // broadcasts its result as its own event, and whatever page is
+-    // currently loaded (index.html, once it's back) picks it up via
+-    // harnessAPI.onDone -- the same way harness:log and harness:progress
+-    // already work regardless of who asked for the run.
+-    const finish = (result) => {
+-      event.sender.send('harness:done', result);
+-      return result;
+-    };
+-
+-    const validationError = getRunValidationError();
+-    if (validationError) {
+-      return finish({ ok: false, error: validationError });
++  // links is null for the built-in list of stores.
++  ipcMain.handle('scan:start', (event, { links, saveReport }) => {
++    const error = getRunValidationError();
++    if (error) return { ok: false, error };
++    if (links) {
++      const bad = links.find((link) => !URL.canParse(link) || !/^https?:$/.test(new URL(link).protocol));
++      if (bad) return { ok: false, error: `"${bad}" isn't a web link. Links start with https://` };
++      if (links.length === 0) return { ok: false, error: 'Add at least one link.' };
+     }
+ 
+-    scanCancelRequested = false;
+     const freshConfig = getFreshConfig();
+-    const effectiveConfig = {
+-      ...freshConfig,
+-      productUrls: formValues.useDefaultUrls ? freshConfig.productUrls : formValues.customUrls,
+-    };
+-    const captureOptions = {
+-      saveReport: formValues.saveReport !== false,
+-      onProgress: (current, total) => event.sender.send('harness:progress', { current, total }),
+-      // A Catch AI Pricers run should only visit what the operator typed
+-      // in -- the built-in travel searches are part of the baseline
+-      // product list, not something a custom-URL run should add on top.
+-      includeTravelSearches: formValues.useDefaultUrls,
+-      shouldCancel: () => scanCancelRequested,
+-    };
+-
+-    try {
+-      const { outPath, cancelled } = await withCapturedConsole(
+-        (line) => event.sender.send('harness:log', line),
+-        () => runCapture(effectiveConfig, captureOptions)
++    return startActivity('scan', links ? 'Link check' : 'Price scan', async () => {
++      const { outPath } = await runCapture(
++        { ...freshConfig, productUrls: links || freshConfig.productUrls },
++        {
++          saveReport,
++          onProgress: (current, total) => updateActivity({ current, total }),
++          // The built-in travel searches belong to the built-in list.
++          includeTravelSearches: !links,
++          shouldCancel: () => activity.stopping,
++        }
+       );
+       lastReportPath = outPath;
+-      return finish({ ok: true, outPath, cancelled });
+-    } catch (err) {
+-      return finish({ ok: false, error: err.message });
+-    }
++      const pages = `${activity.current} of ${plural(activity.total, 'page')} checked.`;
++      return { message: `${activity.stopping ? 'Stopped. ' : ''}${pages}${outPath ? '' : ' The report was not saved.'}`, hasReport: !!outPath };
++    });
+   });
+@@ -495,6 +444,3 @@ function registerIpcHandlers() {
+     if (!lastReportPath) {
+-      return {
+-        ok: false,
+-        error: 'No saved report to copy yet — run the harness with "Save results" turned on first.',
+-      };
++      return { ok: false, error: 'There is no saved report to copy yet.' };
+     }
+@@ -508,4 +454,2 @@ function registerIpcHandlers() {
+ 
+-  ipcMain.handle('confuser:get-status', () => confuserStatus());
+-
+   ipcMain.handle('stats:get-baseline', () => {
+@@ -547,3 +491,3 @@ function registerIpcHandlers() {
+     if (stats.flaggedDomains.length === 0) {
+-      return { ok: false, error: 'No AI-pricer catches yet — nothing to send.' };
++      return { ok: false, error: 'There are no flagged stores to send yet.' };
+     }
+@@ -572,3 +516,3 @@ function registerIpcHandlers() {
+       if (!response.ok) {
+-        return { ok: false, error: `Frank's server said: ${response.status} ${response.statusText}` };
++        return { ok: false, error: `The server answered: ${response.status} ${response.statusText}` };
+       }
+@@ -579,9 +523,5 @@ function registerIpcHandlers() {
+       if (!body.ok) {
+-        return { ok: false, error: `Frank's server said: ${body.error || 'unknown error'}` };
++        return { ok: false, error: `The server answered: ${body.error || 'unknown error'}` };
        }
 -      // 50 FrankPoints per domain, but only the first time it's ever
 -      // actually sent -- clicking Send to Frank again on the same
@@ -348,38 +1263,319 @@ index 1a7a3dd..edcb2d0 100644
 -      return { ok: true, count: stats.flaggedDomains.length, pointsEarned: newlyCredited * POINTS_PER_FRANK_SUBMISSION };
 +      return { ok: true, count: stats.flaggedDomains.length };
      } catch (err) {
-@@ -687,4 +701,2 @@ function registerIpcHandlers() {
+@@ -619,3 +559,3 @@ function registerIpcHandlers() {
+       if (!response.ok) {
+-        return { ok: false, error: `Frank's server said: ${response.status} ${response.statusText}` };
++        return { ok: false, error: `The server answered: ${response.status} ${response.statusText}` };
+       }
+@@ -625,3 +565,3 @@ function registerIpcHandlers() {
+       if (!body.ok) {
+-        return { ok: false, error: `Frank's server said: ${body.error || 'unknown error'}` };
++        return { ok: false, error: `The server answered: ${body.error || 'unknown error'}` };
+       }
+@@ -637,6 +577,9 @@ function registerIpcHandlers() {
+       pagesVisitedAllTime: stats.pagesVisitedAllTime,
+-      activatedPersonas: stats.activatedPersonas,
+-      personaRunCounts: stats.personaRunCounts,
+-      totalPersonas: CONFUSER_PERSONAS.length,
+       streak: computePersonaStreak(stats.activityDates),
++      personas: Object.entries(PERSONA_LABELS).map(([name, [label, about]]) => ({
++        name,
++        label,
++        about,
++        runs: stats.personaRunCounts[name] || 0,
++      })),
+     };
+@@ -644,18 +587,2 @@ function registerIpcHandlers() {
+ 
+-  // How many of each persona's URLs have been auto-removed by
+-  // persona-smoke-test since the operator last added one back -- the
+-  // "Add a URL" control on that persona's roster entry only shows up
+-  // once this reaches ADD_URL_THRESHOLD.
+-  const ADD_URL_THRESHOLD = 2;
+-
+-  ipcMain.handle('persona:get-url-status', () => {
+-    const removedCounts = loadRemovedCounts();
+-    const status = {};
+-    for (const persona of CONFUSER_PERSONAS) {
+-      const removed = removedCounts[persona.file] || 0;
+-      status[persona.name] = { removed, needsUrl: removed >= ADD_URL_THRESHOLD };
+-    }
+-    return status;
+-  });
+-
+   ipcMain.handle('persona:add-url', (event, personaName, url) => {
+@@ -687,78 +614,39 @@ function registerIpcHandlers() {
  
 -  ipcMain.handle('unlock:get-status', () => getUnlockStatus());
 -
-   // Shared by persona:run and confuser:run below -- only one of either
-@@ -706,8 +718,2 @@ function registerIpcHandlers() {
-   ipcMain.handle('persona:run', async (event, personaName) => {
+-  // Shared by persona:run and confuser:run below -- only one of either
+-  // can ever be running at once (the window disables every other
+-  // button for the duration), so one flag is enough to let the
+-  // operator stop whichever one is actually in progress.
+-  let cancelRequested = false;
+-
+-  ipcMain.handle('persona:cancel', () => {
+-    cancelRequested = true;
+-    return { ok: true };
+-  });
+-
+-  ipcMain.handle('confuser:cancel', () => {
+-    cancelRequested = true;
+-    return { ok: true };
+-  });
+-
+-  ipcMain.handle('persona:run', async (event, personaName) => {
 -    const unlock = getUnlockStatus();
 -    const unlockInfo = unlock.personas[personaName];
 -    if (!unlockInfo || !unlockInfo.unlocked) {
 -      return { ok: false, error: 'This persona is still locked.' };
++  // Visits one page and keeps the persona's link list healthy: a link that
++  // fails 3 times in a row is dropped.
++  async function visitPage(context, persona, url) {
++    try {
++      await visitOneSite(context, url, persona.file);
++      recordUrlOutcome(persona.file, url, true);
++      recordPersonaActivity(persona.name, 1);
++      return true;
++    } catch (err) {
++      console.error(`Could not open ${url}: ${err.message.split('\n')[0]}`);
++      if (recordUrlOutcome(persona.file, url, false)) {
++        const index = persona.urls.indexOf(url);
++        if (index !== -1) persona.urls.splice(index, 1);
++        console.log(`${url} failed 3 times in a row, so it was removed.`);
++      }
++      return false;
+     }
++  }
+ 
+-    const entry = CONFUSER_PERSONAS.find((persona) => persona.name === personaName);
+-    if (!entry) return { ok: false, error: 'Unknown persona.' };
+-
+-    const sessionsToday = loadSessionsToday();
+-    if (sessionsToday >= MAX_SESSIONS_PER_DAY) {
+-      return { ok: false, error: `Daily session cap (${MAX_SESSIONS_PER_DAY}) reached — try again tomorrow.` };
+-    }
+-    saveSessionsToday(sessionsToday + 1);
+-
+-    cancelRequested = false;
+-    let pagesVisited = 0;
+-    // A random subset of this persona's own list (see pickSessionUrls in
+-    // lib/persona-priority.js), not the whole thing -- already its own
+-    // fresh array, so a URL failing 3 times in a row (see below), which
+-    // mutates entry.urls in place, can't shift indexes out from under
+-    // this loop. total stays fixed at this run's own subset size either
+-    // way, for a steady progress bar.
+-    const urlsToVisit = pickSessionUrls(entry.urls, entry.file);
+-    const sendProgress = () => event.sender.send('persona:progress', { current: pagesVisited, total: urlsToVisit.length });
++  ipcMain.handle('persona:run', (event, personaName) => {
++    const persona = CONFUSER_PERSONAS.find((candidate) => candidate.name === personaName);
++    if (!persona) return { ok: false, error: 'Unknown persona.' };
+ 
+-    try {
+-      const context = await openPersonaContext(entry.profileDir, entry.device);
++    return startActivity('persona', personaLabel(personaName), async () => {
++      // Its own array: visitPage can remove links from persona.urls.
++      const urls = pickSessionUrls(persona.urls, persona.file);
++      let visited = 0;
++      updateActivity({ total: urls.length });
++      const context = await openPersonaContext(persona.profileDir, persona.device);
+       try {
+-        for (let i = 0; i < urlsToVisit.length; i++) {
+-          if (cancelRequested) break;
+-          const url = urlsToVisit[i];
+-
+-          try {
+-            await visitOneSite(context, url, entry.file);
+-            recordUrlOutcome(entry.file, url, true);
+-            pagesVisited += 1;
+-            recordPersonaActivity(entry.name, 1);
+-          } catch (err) {
+-            console.error(`[${entry.name}] Failed on ${url}: ${err.message}`);
+-            if (recordUrlOutcome(entry.file, url, false)) {
+-              const index = entry.urls.indexOf(url);
+-              if (index !== -1) entry.urls.splice(index, 1);
+-            }
+-          }
+-          sendProgress();
+-
+-          const isLastEntry = i === urlsToVisit.length - 1;
+-          if (!isLastEntry && !cancelRequested) {
+-            const gap = MIN_VISIT_GAP_MS + Math.random() * (MAX_VISIT_GAP_MS - MIN_VISIT_GAP_MS);
+-            await sleep(gap);
+-          }
++        for (let i = 0; i < urls.length && !activity.stopping; i++) {
++          if (i > 0) await pauseBetweenPages();
++          if (activity.stopping) break;
++          if (await visitPage(context, persona, urls[i])) visited += 1;
++          updateActivity({ current: i + 1 });
+         }
+-
+-        // Skipped if the operator cancelled -- an explicit stop shouldn't
+-        // still trigger one more search behind the scenes.
+-        if (!cancelRequested) await discoverNewUrl(context, entry.urls, entry.file);
++        if (!activity.stopping) await discoverNewUrl(context, persona.urls, persona.file);
+       } finally {
+@@ -766,112 +654,47 @@ function registerIpcHandlers() {
+       }
+-    } catch (err) {
+-      return { ok: false, error: err.message, pagesVisited, totalPages: urlsToVisit.length };
 -    }
 -
-     const entry = CONFUSER_PERSONAS.find((persona) => persona.name === personaName);
-@@ -780,13 +786,2 @@ function registerIpcHandlers() {
-   ipcMain.handle('confuser:run', async (event) => {
+-    // Counts as a run once it actually visited at least one page -- a
+-    // session that failed before ever opening a page (the catch above)
+-    // never reaches here at all, and one cancelled after the first page
+-    // still counts, same as activatedPersonas already treats it.
+-    if (pagesVisited > 0) recordPersonaRun(entry.name);
+-
+-    return { ok: true, cancelled: cancelRequested, pagesVisited, totalPages: urlsToVisit.length };
+-  });
+-
+-  ipcMain.handle('confuser:run', async (event) => {
 -    if (!getUnlockStatus().confuserUnlocked) {
--      return {
++      if (visited > 0) recordPersonaRun(persona.name);
+       return {
 -        locked: true,
 -        pagesVisited: 0,
 -        totalPages: 0,
 -        personasTouched: [],
 -        totalPersonas: CONFUSER_PERSONAS.length,
 -        status: confuserStatus(),
--      };
++        message: `${activity.stopping ? 'Stopped. ' : ''}${visited} of ${plural(urls.length, 'page')} visited.`,
++        failed: visited === 0 && !activity.stopping,
+       };
 -    }
 -
-     const send = (line) => event.sender.send('confuser:log', line);
-@@ -930,2 +925,2 @@ function registerIpcHandlers() {
+-    const send = (line) => event.sender.send('confuser:log', line);
+-    const queue = buildConfuserQueue();
+-    const personasTouched = new Set();
+-    let pagesVisited = 0;
+-    const sendProgress = (current) => event.sender.send('confuser:progress', { current, total: queue.length });
+-
+-    cancelRequested = false;
+-    send(`Mixed ${queue.length} pages from ${CONFUSER_PERSONAS.length} personas into one shuffled run.`);
+-    sendProgress(0);
+-
+-    for (let i = 0; i < queue.length; i++) {
+-      if (cancelRequested) {
+-        send(`Stopped after ${pagesVisited} page(s) across ${personasTouched.size} persona(s).`);
+-        break;
+-      }
+-      const { personaName, profileDir, device, file, url } = queue[i];
+-
+-      // The daily cap only ever blocks touching a NEW persona — once a
+-      // persona's been paid for this run, its other pages later in the
+-      // shuffle aren't blocked by it, same as the old back-to-back mode
+-      // never re-charged a persona already in progress.
+-      if (!personasTouched.has(personaName)) {
+-        const sessionsToday = loadSessionsToday();
+-        if (sessionsToday >= MAX_SESSIONS_PER_DAY) {
+-          send(
+-            `Daily session cap (${MAX_SESSIONS_PER_DAY}) reached — stopping after ${pagesVisited} page(s) across ${personasTouched.size} persona(s).`
+-          );
+-          break;
+-        }
+-        saveSessionsToday(sessionsToday + 1);
+-        personasTouched.add(personaName);
+-      }
++    });
++  });
+ 
+-      send(`[${personaName}] Opening profile...`);
+-      try {
+-        const context = await openPersonaContext(profileDir, device);
++  ipcMain.handle('persona:run-all', () =>
++    startActivity('persona', 'All personas', async () => {
++      const queue = buildConfuserQueue();
++      const personasUsed = new Set();
++      let visited = 0;
++      updateActivity({ total: queue.length });
++      for (let i = 0; i < queue.length && !activity.stopping; i++) {
++        if (i > 0) await pauseBetweenPages();
++        if (activity.stopping) break;
++        const persona = CONFUSER_PERSONAS.find((candidate) => candidate.name === queue[i].personaName);
++        console.log(`Browsing as ${personaLabel(persona.name)}`);
+         try {
+-          await withCapturedConsole(send, () => visitOneSite(context, url, file));
+-        } finally {
+-          await context.close();
+-        }
+-        recordUrlOutcome(file, url, true);
+-        pagesVisited += 1;
+-        // Recorded per page, right after it succeeds, not batched at the
+-        // end — a run that stops early (daily cap) or crashes partway
+-        // still gets credit for whatever it actually visited, and the
+-        // window's lifetime bar can tick up live as this loop runs.
+-        recordPersonaActivity(personaName, 1);
+-      } catch (err) {
+-        send(`[${personaName}] Failed on ${url}: ${err.message}`);
+-        if (recordUrlOutcome(file, url, false)) {
+-          const entry = CONFUSER_PERSONAS.find((persona) => persona.name === personaName);
+-          const index = entry ? entry.urls.indexOf(url) : -1;
+-          if (index !== -1) entry.urls.splice(index, 1);
+-          send(`[${personaName}] ${url} failed 3 checks in a row — removed from its URL list.`);
++          const context = await openPersonaContext(persona.profileDir, persona.device);
++          try {
++            if (await visitPage(context, persona, queue[i].url)) {
++              visited += 1;
++              personasUsed.add(persona.name);
++            }
++          } finally {
++            await context.close();
++          }
++        } catch (err) {
++          console.error(`Could not browse as ${personaLabel(persona.name)}: ${err.message.split('\n')[0]}`);
++          // Nothing has worked yet, so the browser itself won't start.
++          if (i === 0) throw err;
+         }
++        updateActivity({ current: i + 1 });
+       }
++      for (const name of personasUsed) recordPersonaRun(name);
++      return {
++        message: `${activity.stopping ? 'Stopped. ' : ''}${plural(visited, 'page')} visited as ${plural(personasUsed.size, 'persona')}.`,
++        failed: visited === 0 && !activity.stopping,
++      };
++    })
++  );
+ 
+-      sendProgress(i + 1);
+-
+-      const isLastEntry = i === queue.length - 1;
+-      if (!isLastEntry && !cancelRequested) {
+-        const gap = MIN_VISIT_GAP_MS + Math.random() * (MAX_VISIT_GAP_MS - MIN_VISIT_GAP_MS);
+-        send(`Pausing ${Math.round(gap / 1000)}s before the next page...`);
+-        await sleep(gap);
+-      }
+-    }
+-
+-    // Once per persona actually touched this run, not once per page --
+-    // same "how many times has this persona run" count a direct "Put on
+-    // a persona" run increments, so a Confuser session that happens to
+-    // shuffle in a persona's pages counts as a run for it too.
+-    for (const name of personasTouched) recordPersonaRun(name);
+-
+-    return {
+-      pagesVisited,
+-      cancelled: cancelRequested,
+-      totalPages: queue.length,
+-      personasTouched: [...personasTouched],
+-      totalPersonas: CONFUSER_PERSONAS.length,
+-      status: confuserStatus(),
+-    };
+-  });
+-
+-  // Background Mode's two settings (on/off, and 2/5/10/98 runs a day)
++  // Background Mode's two settings (on/off, and runs a day)
+   // live in lib/autorun-settings.js, the same file the background engine
+@@ -904,3 +727,3 @@ function registerIpcHandlers() {
+     const personaWeights = CONFUSER_PERSONAS.map((persona) => ({
+-      name: persona.name,
++      name: personaLabel(persona.name),
+       ...personaPriorityDetail(persona.file, { priorityDomains, observations }),
+@@ -930,2 +753,2 @@ function registerIpcHandlers() {
  
 -module.exports = { showWindow, showAboutPage, registerIpcHandlers };
-+module.exports = { autoSetup, showWindow, showAboutPage, registerIpcHandlers };
++module.exports = { autoSetup, showWindow, registerIpcHandlers };
 diff --git a/harness/ui/persona-icons.js b/harness/ui/persona-icons.js
 index 3a51d8a..040d028 100644
 --- a/harness/ui/persona-icons.js
@@ -394,639 +1590,6 @@ index 3a51d8a..040d028 100644
 -
 -// Small padlock badge stamped on the bottom-right corner of a locked tile.
 -const LOCK_BADGE_ICON = "<rect x=\"5\" y=\"10.5\" width=\"14\" height=\"9.5\" rx=\"2\"></rect><path d=\"M8 10.5V7.5a4 4 0 0 1 8 0v3\"></path>";
-diff --git a/harness/ui/preload.js b/harness/ui/preload.js
-index 11d9b2e..1eac8d3 100644
---- a/harness/ui/preload.js
-+++ b/harness/ui/preload.js
-@@ -33,6 +33,2 @@ contextBridge.exposeInMainWorld('personaAPI', {
- 
--contextBridge.exposeInMainWorld('unlockAPI', {
--  getStatus: () => ipcRenderer.invoke('unlock:get-status'),
--});
--
- contextBridge.exposeInMainWorld('autorunAPI', {
-@@ -63,2 +59,3 @@ contextBridge.exposeInMainWorld('setupAPI', {
-   getDefaults: () => ipcRenderer.invoke('harness:get-defaults'),
-+  findProfiles: () => ipcRenderer.invoke('setup:find-profiles'),
-   save: (values) => ipcRenderer.invoke('setup:save', values),
-diff --git a/harness/ui/privacy.html b/harness/ui/privacy.html
-index 9c6485b..37cbefd 100644
---- a/harness/ui/privacy.html
-+++ b/harness/ui/privacy.html
-@@ -20,3 +20,3 @@
-       <h2>What stays on your machine</h2>
--      <p>Every persona's browsing history and cookies, every baseline scan, every stat FrankOS tracks — FrankPoints, streaks, caught domains, trackers seen — all of it lives in one folder on your own computer. None of it uploads anywhere automatically. Deleting that folder deletes all of it; nothing is kept anywhere else.</p>
-+      <p>Every persona's browsing history and cookies, every baseline scan, every stat FrankOS tracks — streaks, caught domains, trackers seen — all of it lives in one folder on your own computer. None of it uploads anywhere automatically. Deleting that folder deletes all of it; nothing is kept anywhere else.</p>
-     </div>
-@@ -41,3 +41,3 @@
-       <h2>What FrankOS will never do</h2>
--      <p>Touch your real browser profile, cookies, or logged-in sessions — the one feature that reads your real Chrome profile (the baseline scan) is strictly read-only and never writes to it. Create an account or sign you up for anything. Submit a form on your behalf. Click an ad, affiliate link, or sponsored result. Add anything to a cart or start a checkout. Route your traffic through a proxy or VPN — home IP only, always. These aren't settings that can be turned on; they're not built into the app at all.</p>
-+      <p>Touch your real browser profile, cookies, or logged-in sessions — the one feature that reads your real browser profile (the baseline scan) is strictly read-only and never writes to it. To pick your most used profile, FrankOS also counts recent visits in your browser history; that count stays on your machine. Create an account or sign you up for anything. Submit a form on your behalf. Click an ad, affiliate link, or sponsored result. Add anything to a cart or start a checkout. Route your traffic through a proxy or VPN — home IP only, always. These aren't settings that can be turned on; they're not built into the app at all.</p>
-     </div>
-diff --git a/harness/ui/progress.html b/harness/ui/progress.html
-index 897830c..6a595e5 100644
---- a/harness/ui/progress.html
-+++ b/harness/ui/progress.html
-@@ -4,3 +4,3 @@
- <meta charset="UTF-8">
--<title>FrankOS Progress</title>
-+<title>FrankOS Activity</title>
- <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap">
-@@ -21,11 +21,5 @@
- 
--    <div class="card">
--      <h2>Your rank</h2>
--      <p>Every scan, catch, and persona adds up.</p>
--      <div class="rank-ladder" id="rankLadder"></div>
--    </div>
--
-     <div class="card" id="aiPricersCard" style="display:none;">
-       <h2>AI pricers found</h2>
--      <p>Report verified AI-pricing domains to Frank. Get 50 FrankPoints for each one.</p>
-+      <p>Report verified AI-pricing domains to Frank.</p>
-       <div class="roster-summary" id="frankCatchSummary"></div>
-diff --git a/harness/ui/progress.js b/harness/ui/progress.js
-index ab97736..d0b3706 100644
---- a/harness/ui/progress.js
-+++ b/harness/ui/progress.js
-@@ -1,14 +1 @@
--// Keep this list in sync with FRANKPOINTS_RANKS in renderer.js -- this
--// is the only other page that needs it, so it's duplicated here rather
--// than pulled in as a shared file.
--const FRANKPOINTS_RANKS = [
--  { threshold: 0, title: 'Rising Static' },
--  { threshold: 1500, title: 'Youanon' },
--  { threshold: 3750, title: 'Someone In The Iron Mask' },
--  { threshold: 7500, title: 'Datawraith' },
--  { threshold: 15000, title: 'Professor Neverclocked' },
--  { threshold: 30000, title: "Broker's Devastation" },
--];
--
--const rankLadderDiv = document.getElementById('rankLadder');
- const scanStreakBadge = document.getElementById('scanStreakBadge');
-@@ -51,28 +38,2 @@ function renderAiPricersSummary(stats) {
- 
--function renderRankLadder(totalPoints) {
--  rankLadderDiv.innerHTML = FRANKPOINTS_RANKS.map((rank, i) => {
--    const reached = totalPoints >= rank.threshold;
--    const next = FRANKPOINTS_RANKS[i + 1];
--    const isCurrent = reached && (!next || totalPoints < next.threshold);
--
--    let status;
--    if (isCurrent) status = 'Current rank';
--    else if (reached) status = '✓ Reached';
--    else status = `🔒 ${(rank.threshold - totalPoints).toLocaleString()} pts to go`;
--
--    // The name of a rank you haven't reached yet is part of what
--    // unlocking it reveals -- show ??? in its place until then, same
--    // as a locked persona's name stays hidden on the roster.
--    const title = reached ? rank.title : '???';
--
--    return `
--      <div class="rank-row ${isCurrent ? 'current' : ''} ${reached ? 'reached' : 'locked'}">
--        <span class="rank-title">${title}</span>
--        <span class="rank-points">${rank.threshold.toLocaleString()} pts</span>
--        <span class="rank-status">${status}</span>
--      </div>
--    `;
--  }).join('');
--}
--
- function buildPriceRow(kindLabel, price) {
-@@ -191,6 +152,4 @@ sendToFrankButton.addEventListener('click', async () => {
-   sendToFrankButton.textContent = 'Report AI pricers to Frank';
--  if (result.ok && result.pointsEarned > 0) {
--    setStatusText(frankSendStatusDiv, `Sent ${result.count} domain(s) to Frank. Thank you! +${result.pointsEarned} FrankPoints.`, 'ok');
--  } else if (result.ok) {
--    setStatusText(frankSendStatusDiv, `Sent ${result.count} domain(s) to Frank. Thank you! (Already credited -- no new points this time.)`, 'ok');
-+  if (result.ok) {
-+    setStatusText(frankSendStatusDiv, `Sent ${result.count} domain(s) to Frank. Thank you!`, 'ok');
-   } else {
-@@ -223,4 +182,3 @@ sendFeedbackButton.addEventListener('click', async () => {
- async function render() {
--  const [unlock, baselineStats, surveillanceStats, frankStatus] = await Promise.all([
--    window.unlockAPI.getStatus(),
-+  const [baselineStats, surveillanceStats, frankStatus] = await Promise.all([
-     window.statsAPI.getBaseline(),
-@@ -230,3 +188,2 @@ async function render() {
- 
--  renderRankLadder(unlock.totalPoints);
-   renderStreakBadge(scanStreakBadge, baselineStats.streak);
-diff --git a/harness/ui/renderer.js b/harness/ui/renderer.js
-index 3e929a3..c3e9d4b 100644
---- a/harness/ui/renderer.js
-+++ b/harness/ui/renderer.js
-@@ -10,11 +10,5 @@ const scanStopButton = document.getElementById('scanStopButton');
- 
--const frankpointsProgressFill = document.getElementById('frankpointsProgressFill');
--const frankpointsRankLink = document.getElementById('frankpointsRankLink');
--const frankpointsPointsLabel = document.getElementById('frankpointsPointsLabel');
--
- const confuserButton = document.getElementById('confuserButton');
--const confuserLockLabelDiv = document.getElementById('confuserLockLabel');
- const confuserStatusDiv = document.getElementById('confuserStatus');
- const confuserCardIcon = document.getElementById('confuserCardIcon');
--const confuserCard = document.querySelector('.card-confuser');
- const personaRunStatusDiv = document.getElementById('personaRunStatus');
-@@ -59,91 +53,2 @@ document.addEventListener('click', (event) => {
- 
--// Both progress bars are lifetime counters, not per-run ones — they never
--// reset, so coming back tomorrow and scanning again keeps building the
--// same bar instead of starting over from zero. Each "rank" is a
--// milestone; the bar shows how far into the current rank you are and
--// what's next. Ranks are just for framing the same real numbers, not a
--// separate score — the number itself (FrankPoints, pages visited) is
--// what actually happened.
--//
--// FrankPoints is the one combined "how much chaos have you caused data
--// brokers" number — see harness/frankpoints.js for how it's actually
--// computed (scans + surveillance-pricing catches, weighted heavily +
--// third-party trackers, weighted lightly). This bar and the persona
--// unlock tiers both read from the same total.
--const FRANKPOINTS_RANKS = [
--  { threshold: 0, title: 'Rising Static' },
--  { threshold: 1500, title: 'Youanon' },
--  { threshold: 3750, title: 'Someone In The Iron Mask' },
--  { threshold: 7500, title: 'Datawraith' },
--  { threshold: 15000, title: 'Professor Neverclocked' },
--  { threshold: 30000, title: "Broker's Devastation" },
--];
--
--function rankFor(ranks, value) {
--  let current = ranks[0];
--  let next = null;
--  for (const rank of ranks) {
--    if (value >= rank.threshold) current = rank;
--    else {
--      next = rank;
--      break;
--    }
--  }
--  return { current, next };
--}
--
--// rankState is a small { lastTitle: null } object the caller keeps
--// around per bar, just so this can tell "you only just now reached this
--// rank" apart from "you were already at this rank" and only pop the
--// animation on an actual level-up.
--//
--// The rank name is its own link through to progress.html (which has
--// the full ladder and roster), and the point total sits below it as
--// its own line -- not the exact math to the next rank, since the bar's
--// fill already shows progress visually and each locked persona button
--// already says exactly how many points it needs.
--function renderLifetimeBar(fillDiv, rankLinkEl, pointsLabelEl, ranks, value, rankState) {
--  const { current, next } = rankFor(ranks, value);
--
--  if (!next) {
--    fillDiv.style.width = '100%';
--    fillDiv.classList.add('maxed');
--  } else {
--    const span = next.threshold - current.threshold;
--    const into = value - current.threshold;
--    const pct = Math.min(100, Math.round((into / span) * 100));
--    fillDiv.style.width = `${pct}%`;
--    fillDiv.classList.remove('maxed');
--  }
--  rankLinkEl.textContent = current.title;
--  pointsLabelEl.textContent = `${value.toLocaleString()} pts`;
--
--  if (rankState.lastTitle !== null && rankState.lastTitle !== current.title) {
--    // Removing and re-adding the class (with a reflow forced in between
--    // by reading offsetWidth) restarts the pop animation even if the
--    // last one is still mid-play.
--    fillDiv.classList.remove('rank-up');
--    void fillDiv.offsetWidth;
--    fillDiv.classList.add('rank-up');
--  }
--  rankState.lastTitle = current.title;
--}
--
--const frankpointsRankState = { lastTitle: null };
--
--// Returns the unlock snapshot it fetched, so callers that also need to
--// update persona/Confuser lock state don't have to fetch it twice.
--async function refreshFrankPoints() {
--  const unlock = await window.unlockAPI.getStatus();
--  renderLifetimeBar(
--    frankpointsProgressFill,
--    frankpointsRankLink,
--    frankpointsPointsLabel,
--    FRANKPOINTS_RANKS,
--    unlock.totalPoints,
--    frankpointsRankState
--  );
--  return unlock;
--}
--
- function svgIcon(innerPaths, strokeWidth) {
-@@ -152,45 +57,5 @@ function svgIcon(innerPaths, strokeWidth) {
- 
--// The grid renders 5 tiles per row at the app's normal window size --
--// those first five keep their name visible even while locked, so
--// there's always a visible "here's what's coming first" instead of the
--// whole roster being a total mystery. Computed once from DOM order, so
--// it always matches whatever the first five buttons actually are.
--const FIRST_ROW_PERSONA_COUNT = 5;
--const firstRowPersonaNames = new Set(
--  Array.from(document.querySelectorAll('.persona-buttons button[data-persona]'))
--    .slice(0, FIRST_ROW_PERSONA_COUNT)
--    .map((button) => button.dataset.persona)
--);
--
--function refreshPersonaLockState(unlock) {
--  document.querySelectorAll('.persona-buttons button[data-persona]').forEach((button) => {
--    const name = button.dataset.persona;
--    const info = unlock.personas[name];
--    if (!info) return;
--
--    const iconTile = button.querySelector('.persona-icon-tile');
--    const nameSpan = button.querySelector('.persona-name');
--    const lockLabel = button.querySelector('.persona-lock-label');
--
--    button.disabled = !info.unlocked;
--
--    if (info.unlocked) {
--      button.title = '';
--      lockLabel.textContent = '';
--      nameSpan.textContent = name;
--      iconTile.classList.remove('locked');
--      iconTile.innerHTML = svgIcon(PERSONA_ICONS[name] || '', '1.6');
--    } else {
--      button.title = `Locked — reach ${info.pointsNeeded.toLocaleString()} FrankPoints to unlock (you have ${unlock.totalPoints.toLocaleString()})`;
--      lockLabel.textContent = `🔒 ${info.pointsNeeded.toLocaleString()} pts`;
--      // Every locked persona outside the first row stays a question
--      // mark, name and all, until it actually unlocks.
--      nameSpan.textContent = firstRowPersonaNames.has(name) ? name : '';
--      iconTile.classList.add('locked');
--      iconTile.innerHTML =
--        svgIcon(LOCKED_PERSONA_ICON, '1.6') +
--        `<span class="persona-lock-badge">${svgIcon(LOCK_BADGE_ICON, '2.2')}</span>`;
--    }
--  });
--}
-+document.querySelectorAll('.persona-buttons button[data-persona]').forEach((button) => {
-+  button.querySelector('.persona-icon-tile').innerHTML = svgIcon(PERSONA_ICONS[button.dataset.persona] || '', '1.6');
-+});
- 
-@@ -257,14 +122,2 @@ window.harnessAPI.onLog((line) => appendLine(heroActivityLog, line));
- 
--// The main process already wrote this site's visit to disk (see
--// baseline-stats.js) by the time this event arrives, so refetching is
--// always accurate — no need to guess the new total client-side. A scan
--// is the only thing that moves FrankPoints (scans, surveillance catches,
--// and trackers all happen during one), so this is also the only place
--// that needs to re-check persona/Confuser lock state.
--window.harnessAPI.onProgress(async () => {
--  const unlock = await refreshFrankPoints();
--  refreshPersonaLockState(unlock);
--  refreshConfuserStatus(unlock);
--});
--
- // Whatever page happens to be loaded when a scan (started here or from
-@@ -305,5 +158,3 @@ window.harnessAPI.onDone(async (result) => {
- 
--  const unlock = await refreshFrankPoints();
--  refreshPersonaLockState(unlock);
--  await refreshConfuserStatus(unlock);
-+  await refreshConfuserStatus();
- 
-@@ -330,23 +181,4 @@ function describeConfuserStatus(status) {
- 
--// unlock is optional — pass it in when the caller already has a fresh
--// one (e.g. right after a scan) to avoid fetching it twice.
--async function refreshConfuserStatus(unlock) {
--  const [status, resolvedUnlock] = await Promise.all([
--    window.confuserAPI.getStatus(),
--    unlock || window.unlockAPI.getStatus(),
--  ]);
--
--  confuserCard.classList.toggle('locked', !resolvedUnlock.confuserUnlocked);
--
--  if (!resolvedUnlock.confuserUnlocked) {
--    confuserButton.disabled = true;
--    confuserButton.title = `Locked — reach ${resolvedUnlock.confuserPointsNeeded.toLocaleString()} FrankPoints to unlock (you have ${resolvedUnlock.totalPoints.toLocaleString()})`;
--    // Same reduced "🔒 X pts" look as a locked persona -- the session
--    // count below is real usage, so it stays hidden until unlocked.
--    confuserLockLabelDiv.textContent = `🔒 ${resolvedUnlock.confuserPointsNeeded.toLocaleString()} pts`;
--    confuserStatusDiv.textContent = '';
--    return;
--  }
--
--  confuserLockLabelDiv.textContent = '';
-+async function refreshConfuserStatus() {
-+  const status = await window.confuserAPI.getStatus();
-   setStatusText(confuserStatusDiv, describeConfuserStatus(status));
-@@ -373,8 +205,3 @@ refreshPersonaStats();
- 
--async function initFrankPointsAndUnlocks() {
--  const unlock = await refreshFrankPoints();
--  refreshPersonaLockState(unlock);
--  await refreshConfuserStatus(unlock);
--}
--initFrankPointsAndUnlocks();
-+refreshConfuserStatus();
- 
-@@ -419,3 +246,3 @@ confuserButton.addEventListener('click', async () => {
- 
--  const confirmed = confirm('Run The Great Confuser now?\n\nThis opens real browser windows and runs every unlocked persona, in a shuffled order, one after another.');
-+  const confirmed = confirm('Run The Great Confuser now?\n\nThis runs every persona, in a shuffled order, one after another.');
-   if (!confirmed) return;
-@@ -441,4 +268,3 @@ confuserButton.addEventListener('click', async () => {
-   await refreshPersonaStats();
--  const unlock = await refreshFrankPoints();
--  refreshPersonaLockState(unlock);
-+  setAllPersonaButtonsDisabled(false);
-   // refreshConfuserStatus below sets confuserStatusDiv's text too (the
-@@ -446,7 +272,5 @@ confuserButton.addEventListener('click', async () => {
-   // has to be set after it, or it'd get overwritten immediately.
--  await refreshConfuserStatus(unlock);
-+  await refreshConfuserStatus();
- 
--  if (result.locked) {
--    setStatusText(confuserStatusDiv, 'The Great Confuser is still locked.', 'error');
--  } else if (result.cancelled) {
-+  if (result.cancelled) {
-     setStatusText(
-@@ -493,4 +317,3 @@ async function runPersona(personaName, button) {
-   // Swap only the name span's text, not the whole button -- the button
--  // also holds a .persona-lock-label span that refreshPersonaLockState
--  // needs to find again once this run finishes.
-+  // also holds the persona's icon and run count.
-   const nameSpan = button.querySelector('.persona-name');
-@@ -516,5 +339,4 @@ async function runPersona(personaName, button) {
-   await refreshPersonaStats();
--  const unlock = await refreshFrankPoints();
--  refreshPersonaLockState(unlock);
--  await refreshConfuserStatus(unlock);
-+  setAllPersonaButtonsDisabled(false);
-+  await refreshConfuserStatus();
- }
-diff --git a/harness/ui/settings.html b/harness/ui/settings.html
-index 9e54f78..4314aa5 100644
---- a/harness/ui/settings.html
-+++ b/harness/ui/settings.html
-@@ -14,15 +14,22 @@
-     <div class="card">
--      <h2>Set up your Chrome profile</h2>
--      <p>FrankOS reads your real Chrome profile to measure your baseline prices. Tell it where that profile lives — this only needs to be done once.</p>
--      <p class="setup-tip">Not sure what to put here? Open Chrome, go to <code>chrome://version</code>, and find <strong>Profile Path</strong> — it'll look something like <code>/Users/you/Library/Application Support/Google/Chrome/Default</code>. Everything up to the last folder goes in "Chrome profile folder" below; that last folder name (usually "Default") goes in "Which profile inside it?".</p>
-+      <h2>Your browser profile</h2>
-+      <p>FrankOS compares prices using a copy of this profile, and runs personas in the same browser. Your most used profile is picked for you.</p>
- 
--      <div class="field-row">
--        <label class="field" for="profileDir">
--          <span>Chrome profile folder</span>
--          <input type="text" id="profileDir" placeholder="/Users/you/Library/Application Support/Google/Chrome">
--        </label>
--        <label class="field" for="profileDirName">
--          <span>Which profile inside it?</span>
--          <input type="text" id="profileDirName" placeholder="Default">
--        </label>
-+      <label class="field" for="profileSelect">
-+        <span>Browser profile</span>
-+        <select id="profileSelect" disabled><option>Looking for browsers…</option></select>
-+      </label>
-+
-+      <div id="customProfile" hidden>
-+        <p class="setup-tip">In Chrome or Edge, open <code>chrome://version</code> or <code>edge://version</code> and find <strong>Profile Path</strong>. In Firefox, open <code>about:profiles</code> and find <strong>Root Directory</strong>. The last folder in that path goes in "Profile name", and everything before it goes in "Profile folder".</p>
-+        <div class="field-row">
-+          <label class="field" for="profileDir">
-+            <span>Profile folder</span>
-+            <input type="text" id="profileDir" placeholder="C:\Users\you\AppData\Local\Google\Chrome\User Data">
-+          </label>
-+          <label class="field" for="profileDirName">
-+            <span>Profile name</span>
-+            <input type="text" id="profileDirName" placeholder="Default">
-+          </label>
-+        </div>
-       </div>
-diff --git a/harness/ui/settings.js b/harness/ui/settings.js
-index 660ec03..cd45397 100644
---- a/harness/ui/settings.js
-+++ b/harness/ui/settings.js
-@@ -5,2 +5,4 @@ const profileDirInput = document.getElementById('profileDir');
- const profileDirNameInput = document.getElementById('profileDirName');
-+const profileSelect = document.getElementById('profileSelect');
-+const customProfileDiv = document.getElementById('customProfile');
- const saveButton = document.getElementById('saveButton');
-@@ -16,6 +18,29 @@ function setStatusText(div, text, kind) {
- 
--window.setupAPI.getDefaults().then((defaults) => {
-+// Picking a profile fills in the two text fields, which are what gets saved.
-+// "Other" shows them for typing a location by hand.
-+async function showProfiles() {
-+  const defaults = await window.setupAPI.getDefaults();
-   profileDirInput.value = defaults.chromeProfileDir;
-   profileDirNameInput.value = defaults.chromeProfileDirectoryName;
--});
-+
-+  const profiles = await window.setupAPI.findProfiles().catch(() => []);
-+  const options = profiles.map((profile, i) => new Option(i === 0 ? `${profile.label} (most used)` : profile.label, i));
-+  profileSelect.replaceChildren(...options, new Option('Other…', 'other'));
-+
-+  const saved = profiles.findIndex((p) => p.dir === defaults.chromeProfileDir && p.folder === defaults.chromeProfileDirectoryName);
-+  const firstChoice = defaults.chromeProfileDir || profiles.length === 0 ? 'other' : 0;
-+  profileSelect.value = saved === -1 ? firstChoice : saved;
-+  profileSelect.disabled = false;
-+
-+  const applyChoice = () => {
-+    const profile = profiles[profileSelect.value];
-+    customProfileDiv.hidden = !!profile;
-+    if (!profile) return;
-+    profileDirInput.value = profile.dir;
-+    profileDirNameInput.value = profile.folder;
-+  };
-+  profileSelect.addEventListener('change', applyChoice);
-+  applyChoice();
-+}
-+showProfiles();
- 
-@@ -27,3 +52,3 @@ saveButton.addEventListener('click', async () => {
-   if (!chromeProfileDir) {
--    setStatusText(saveStatusDiv, 'Chrome profile folder is required.', 'error');
-+    setStatusText(saveStatusDiv, 'Profile folder is required.', 'error');
-     return;
-diff --git a/harness/ui/spy.html b/harness/ui/spy.html
-index d7680c1..fe70228 100644
---- a/harness/ui/spy.html
-+++ b/harness/ui/spy.html
-@@ -26,3 +26,3 @@
-       <h2>Catch AI pricers</h2>
--      <p>Point FrankScan at URLs you suspect are using AI pricing. Earn bonus FrankPoints for every one you catch.</p>
-+      <p>Point FrankScan at URLs you suspect are using AI pricing.</p>
- 
-diff --git a/harness/ui/styles.css b/harness/ui/styles.css
-index 5388c61..418d530 100644
---- a/harness/ui/styles.css
-+++ b/harness/ui/styles.css
-@@ -42,2 +42,3 @@
-   --fg-on-accent: var(--brand-900);
-+  --titlebar-height: 36px;
-   /* Type */
-@@ -65,4 +66,29 @@ body {
-   box-sizing: border-box;
-+  padding-top: var(--titlebar-height);
- }
- 
-+/* The window's title bar: drag area behind the native window buttons. */
-+body::before {
-+  content: 'FrankOS';
-+  position: fixed;
-+  inset: 0 0 auto;
-+  z-index: 1000;
-+  height: var(--titlebar-height);
-+  padding-left: 16px;
-+  box-sizing: border-box;
-+  background: var(--surface-brand);
-+  color: var(--fg-on-brand);
-+  font-size: 12px;
-+  font-weight: 600;
-+  line-height: var(--titlebar-height);
-+  -webkit-app-region: drag;
-+}
-+
-+::-webkit-scrollbar { width: 10px; height: 10px; }
-+::-webkit-scrollbar-track { background: transparent; }
-+html::-webkit-scrollbar { background: var(--surface-sunken); }
-+html::-webkit-scrollbar-track { margin-top: var(--titlebar-height); }
-+::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: var(--radius-pill); background: var(--neutral-300) content-box; }
-+::-webkit-scrollbar-thumb:hover { background-color: var(--neutral-500); }
-+
- a { color: var(--brand-700); }
-@@ -178,39 +204,2 @@ a:hover { color: var(--brand-950); }
- 
--/* FrankPoints' progress bar and current rank, tucked in the hero's
--   upper-left corner (mirroring the menu button's upper-right spot)
--   instead of a separate strip below the hero -- the rank name itself
--   is the link through to the ranks & roster page, so there's no extra
--   "see more" line competing for space. */
--.hero-progress {
--  position: absolute;
--  top: 18px;
--  left: 20px;
--  z-index: 2;
--  width: 190px;
--  text-align: left;
--}
--.hero-progress .progress-track { height: 5px; background: rgba(255,255,255,0.2); }
--/* Teal (matching the bar it sits under) and underlined by default,
--   with a trailing arrow -- both signal "this is a link" up front
--   rather than only on hover, since it's the only way to reach the
--   ranks & roster page now that the old "See your ranks" line is gone. */
--.hero-rank-link {
--  display: block;
--  margin-top: 6px;
--  font-family: var(--font-display);
--  font-size: 11px;
--  text-transform: uppercase;
--  letter-spacing: 0.01em;
--  color: var(--teal-300);
--  text-decoration: underline;
--  text-underline-offset: 2px;
--}
--/* A non-breaking space before the arrow, not a plain one -- a plain
--   space is a line-break opportunity, so a long rank title that just
--   barely fills the width (e.g. "Someone In The Iron Mask") was
--   wrapping the arrow onto its own line by itself. */
--.hero-rank-link::after { content: '\00a0→'; }
--.hero-rank-link:hover { color: var(--fg-on-brand); }
--.hero-points-label { display: block; margin-top: 2px; font-size: 10px; color: rgba(255,255,255,0.65); }
--
- .badge-row { display: flex; align-items: center; gap: 8px; }
-@@ -378,6 +367,2 @@ main { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column;
- .card-icon-row + p { text-align: center; }
--/* Body copy dims while The Great Confuser is locked, same as a
--   disabled button -- but not the heading or the icon above it, which
--   stay fully visible either way. */
--.card-confuser.locked > p { opacity: 0.5; }
- 
-@@ -414,3 +399,3 @@ label.field { display: flex; flex-direction: column; gap: 5px; }
- label.field span { font-weight: 600; font-size: 11px; color: var(--fg-2); }
--input[type="text"], textarea {
-+input[type="text"], textarea, select {
-   box-sizing: border-box;
-@@ -426,2 +411,3 @@ input[type="text"], textarea {
- }
-+#customProfile { margin-top: 14px; }
- .field-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
-@@ -454,19 +440,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
- 
--.progress-track {
--  height: 14px;
--  background: var(--neutral-200);
--  border-radius: var(--radius-pill);
--  overflow: hidden;
--}
--.progress-fill {
--  height: 100%;
--  width: 0%;
--  background: repeating-linear-gradient(135deg, var(--teal-500) 0 10px, var(--teal-300) 10px 20px);
--  background-size: 28px 28px;
--  border-radius: var(--radius-pill);
--  transition: width 0.6s ease;
--}
--.progress-fill.maxed { background: #1e8e5a; }
--.progress-fill.rank-up { animation: progress-pop 0.9s ease; }
--@keyframes progress-pop { 0% { transform: scaleY(1); } 35% { transform: scaleY(1.8); } 100% { transform: scaleY(1); } }
- .streak-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--fg-2); background: var(--neutral-100); padding: 3px 10px; border-radius: var(--radius-pill); white-space: nowrap; }
-@@ -506,5 +475,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
- #personaRunStatus:not(:empty) { margin-bottom: 10px; }
--/* Same reduced look as a locked persona's "🔒 X pts" label. */
--#confuserLockLabel { font-size: 10px; font-weight: 600; opacity: 0.65; margin-top: 6px; text-align: center; }
--#confuserLockLabel:empty { display: none; }
- 
-@@ -532,25 +498,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
- .persona-icon-tile svg { width: 19px; height: 19px; }
--/* Locked -- a question mark on a muted tile, plus a small padlock badge,
--   instead of the persona's real glyph. */
--.persona-icon-tile.locked {
--  position: relative;
--  background: var(--neutral-100);
--  border: 1px solid var(--border-subtle);
--  color: var(--neutral-300);
--}
--.persona-lock-badge {
--  position: absolute;
--  right: -4px;
--  bottom: -4px;
--  width: 15px;
--  height: 15px;
--  border-radius: 999px;
--  background: var(--neutral-0);
--  border: 1px solid var(--border-default);
--  display: flex;
--  align-items: center;
--  justify-content: center;
--  color: var(--neutral-400);
--}
--.persona-lock-badge svg { width: 8px; height: 8px; }
- /* A persona's own button fills in with one of three colors depending on
-@@ -587,4 +530,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
- .persona-buttons button.persona-run-3-plus .persona-icon-tile { background: var(--fg-on-accent); color: var(--orange-500); }
--.persona-lock-label { font-size: 10px; font-weight: 600; opacity: 0.65; }
--.persona-lock-label:empty { display: none; }
- .persona-name:empty { display: none; }
-@@ -597,19 +538,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
- 
--.rank-ladder { display: flex; flex-direction: column; gap: 8px; }
--.rank-row {
--  display: flex;
--  align-items: center;
--  justify-content: space-between;
--  gap: 10px;
--  padding: 10px 14px;
--  border-radius: var(--radius-md);
--  border: 1px solid var(--border-subtle);
--}
--.rank-row.current { background: var(--accent-500); border-color: transparent; }
--.rank-row.current .rank-title, .rank-row.current .rank-points, .rank-row.current .rank-status { color: var(--fg-on-accent); }
--.rank-row.locked .rank-title { opacity: 0.55; }
--.rank-title { font-family: var(--font-display); font-size: 12px; text-transform: uppercase; letter-spacing: 0.01em; }
--.rank-points { font-size: 11px; color: var(--fg-2); flex: 1; }
--.rank-status { font-size: 11px; font-weight: 600; color: var(--fg-2); white-space: nowrap; }
--
- #analyzeStatus, #analyzeResults, #trackerAnalyzeStatus, #trackerAnalyzeResults { margin-top: 12px; }
 diff --git a/lib/auto-update.js b/lib/auto-update.js
 index 8995e90..e8ff4c3 100644
 --- a/lib/auto-update.js
@@ -1051,6 +1614,37 @@ index 8995e90..e8ff4c3 100644
 -      dialog.showMessageBox({ type: 'error', title: 'Could not check for updates', message: err.message });
 +      dialog.showMessageBox({ type: 'error', title: 'Could not check for updates', message: describeError(err) });
      }
+diff --git a/lib/autorun-settings.js b/lib/autorun-settings.js
+index 69e7c3a..78af1d1 100644
+--- a/lib/autorun-settings.js
++++ b/lib/autorun-settings.js
+@@ -16,9 +16,8 @@ const AUTORUN_SETTINGS_FILE = userDataPath('engine', 'autorun-settings.json');
+ 
+-// The only choices the Settings page offers. There is deliberately no
+-// "unlimited" -- every choice is still a hard daily limit (see
+-// CLAUDE.md: the engine never runs uncapped).
+-const RUNS_PER_DAY_CHOICES = [2, 5, 10, 98];
++// The choices the Settings page offers. 1000 means no limit: with at least
++// MIN_WAIT_MINUTES between sessions, a day can't fit that many.
++const RUNS_PER_DAY_CHOICES = [2, 5, 10, 98, 1000];
+ const DEFAULT_RUNS_PER_DAY = 2;
+ 
+-// Anything that isn't one of the four choices (a missing value, a
++// Anything that isn't one of the choices (a missing value, a
+ // hand-edited file, a typo) falls back to the gentlest setting rather
+@@ -32,5 +31,4 @@ function validRunsPerDay(value) {
+ // There is always a minimum gap, so two sessions can never run
+-// back-to-back. The top choice (98) needs shorter waits than the others
+-// or 98 sessions simply wouldn't fit in one day; it is still spaced out,
+-// still random, and still stops at 98.
++// back-to-back. The top choices (98 and no limit) need shorter waits than
++// the others to fit in one day.
+ const MIN_WAIT_MINUTES = 5;
+@@ -40,3 +38,3 @@ const MAX_WAIT_MINUTES_AT_TOP_CHOICE = 15;
+ function maxWaitMinutes(runsPerDay) {
+-  return runsPerDay === 98 ? MAX_WAIT_MINUTES_AT_TOP_CHOICE : MAX_WAIT_MINUTES;
++  return runsPerDay >= 98 ? MAX_WAIT_MINUTES_AT_TOP_CHOICE : MAX_WAIT_MINUTES;
+ }
 diff --git b/lib/browser.js b/lib/browser.js
 new file mode 100644
 index 0000000..aac784a
@@ -1317,6 +1911,42 @@ index 0000000..cd6ca68
 +}
 +
 +module.exports = { findProfiles, rankProfiles, readDatabase };
+diff --git b/lib/persona-labels.js b/lib/persona-labels.js
+new file mode 100644
+index 0000000..139fbe2
+--- /dev/null
++++ b/lib/persona-labels.js
+@@ -0,0 +1,30 @@
++// What each persona is called on screen. The keys are the names saved in the
++// stats files, so they stay as they are.
++const PERSONA_LABELS = {
++  'Cheapskate': ['Bargain hunter', 'Deal sites, cashback and free stuff'],
++  'North Oaks Resident': ['Suburban homeowner', 'Local news and city services in North Oaks, Minnesota'],
++  'Bat Fan': ['Bat conservationist', 'Bat species, habitats and wildlife health'],
++  'Salamander Lover': ['Salamander researcher', 'Salamander species and forest habitats'],
++  'Rancher': ['Rancher', 'Cattle markets, feed and farm supplies'],
++  'Comedian': ['Comedian', 'Comedy clubs, open mics and entertainment news'],
++  'Yacht Bro': ['Yacht owner', 'Finance news, investing and boats'],
++  'Jetsetter': ['Frequent flyer', 'Flights, airline miles and private jets'],
++  'Train Enthusiast': ['Train enthusiast', 'Railway news and model trains'],
++  "Can't Poop": ['Constipation patient', 'Constipation advice and remedies'],
++  "Can't Not Poop": ['Stomach bug patient', 'Diarrhea advice and remedies'],
++  'Bodybuilder': ['Bodybuilder', 'Bulking diets, supplements and lifting gear'],
++  'Endurance Athlete': ['Endurance athlete', 'Ultrarunning, fueling and running shoes'],
++  'Tech Maximalist': ['Early adopter', 'VR headsets, smart glasses and crypto'],
++  'Luddite': ['Digital minimalist', 'Basic phones and less screen time'],
++  'Strict Carnivore': ['Carnivore dieter', 'Meat-only diets, steaks and supplements'],
++  'Strict Vegan': ['Vegan', 'Plant-based recipes and products'],
++  'Loud Car Guy': ['Car modifier', 'Performance exhausts and truck parts'],
++  'Birdwatcher': ['Birdwatcher', 'Birding apps, guides and gear'],
++  'New To Welding': ['Trainee welder', 'Welding careers, training and apprenticeships'],
++  'Early Retiree': ['Early retiree', 'Early retirement planning and investing'],
++  'Expecting Parent': ['Expecting parent', 'Pregnancy guides and baby registries'],
++};
++
++const personaLabel = (name) => (PERSONA_LABELS[name] || [name])[0];
++
++module.exports = { PERSONA_LABELS, personaLabel };
 diff --git a/lib/persona-runtime.js b/lib/persona-runtime.js
 index 81ea537..3ec4f28 100644
 --- a/lib/persona-runtime.js

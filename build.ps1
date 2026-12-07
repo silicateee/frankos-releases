@@ -39,6 +39,8 @@ try {
   Assert-Success 'Applying windows.patch'
   # The points system, which this port leaves out.
   Remove-Item harness/frankpoints.js, harness/frank-submit-stats.js, harness/tracker-stats.js
+  # The original window, which app.html replaces.
+  Get-ChildItem harness/ui -File | Where-Object Name -NotIn 'app.html', 'app.css', 'app.js', 'app-preload.js', 'main.js', 'persona-icons.js' | Remove-Item
 
   Add-Type -AssemblyName System.Drawing
 

@@ -28,16 +28,16 @@ This repo holds the Windows changes, not FrankOS itself. The build script downlo
 
 There's nothing to fill in. On first start, FrankOS picks your most used browser profile by counting page visits from the last 30 days. If you recently cleared your history, it picks your default browser's current profile. The count stays on your PC.
 
-To use a different profile, choose it in **Menu > Settings** and click **Save**. Choose **Other** to enter a location by hand.
+To use a different profile, choose it in **Settings**. Choose **Other** to enter a location by hand.
 
 ## Use
 
-- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Firefox can stay open; only its cookies and site data are copied. Close Chrome or Edge completely first.
-- **Put on a persona:** browses real sites as someone else, from your home connection and in a separate profile of the same browser.
-- **The Great Confuser:** mixes pages from up to 10 personas into one shuffled run.
-- **Background Mode:** runs personas while you're away from the computer. It's off by default; turn it on in **Menu > Settings**.
+- **Price scan:** opens popular stores, or links you paste in, with a copy of your browser profile and again as a stranger, then compares prices and trackers. Firefox can stay open; only its cookies and site data are copied. Close Chrome or Edge completely first. A full scan can take an hour or more, but you can stop early and keep the results.
+- **Personas:** browse real sites as someone else, from your home connection and in separate profiles of the same browser. Run one, or all of them mixed together.
+- **Results:** price differences, trackers that only appear for you, and stores that showed signs of personalized pricing.
+- **Background mode:** runs personas while you're away from the computer. It's off by default; turn it on in **Settings**.
 
-Every feature is free from the start: this port removes the original's points and locks. Personas you start yourself are limited to 10 sessions a day.
+This port replaces the original's window with a new one, and removes its points, locks and daily limits.
 
 Scans and personas run in the background without opening browser windows.
 
