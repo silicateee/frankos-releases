@@ -32,7 +32,7 @@ To use a different profile, choose it in **Menu > Settings** and click **Save**.
 
 ## Use
 
-- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close that browser completely first. From Firefox, only cookies and site data are copied.
+- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Firefox can stay open; only its cookies and site data are copied. Close Chrome or Edge completely first.
 - **Put on a persona:** browses real sites as someone else, from your home connection and in a separate profile of the same browser.
 - **The Great Confuser:** mixes pages from up to 10 personas into one shuffled run.
 - **Background Mode:** runs personas while you're away from the computer. It's off by default; turn it on in **Menu > Settings**.
@@ -47,7 +47,7 @@ Closing FrankOS leaves it running in the system tray. To quit, right-click the t
 
 | Problem | Fix |
 | --- | --- |
-| "Firefox is running" (or Chrome, or Edge) | Quit the browser from the system tray. If it's still running, end it in Task Manager. |
+| "Chrome is running" (or Edge) | Quit the browser from the system tray. If it's still running, end it in Task Manager. |
 | Scans look signed out | Chrome and Edge protect saved logins, so the copied profile may not be signed in. |
 | A scan finds few prices | Some stores block automated browsers. Windowless Chrome and Edge are the easiest to spot, so try a Firefox profile. |
 | "No official Windows release" when checking for updates | Expected. Updates come from the original repo, which only has Mac builds so far. If a newer Windows build appears there, FrankOS downloads it and replaces this port. |
