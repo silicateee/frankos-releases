@@ -1,0 +1,296 @@
+diff --git a/engine/main.js b/engine/main.js
+index fc30149..adbfef5 100644
+--- a/engine/main.js
++++ b/engine/main.js
+@@ -263,3 +263,4 @@ function trayTooltip(state) {
+ // renders in the menu bar at all, with no error anywhere to explain why.
+-const TRAY_ICON_SIZE = 22;
++// Windows scales down from 32 itself, to suit the display's DPI.
++const TRAY_ICON_SIZE = 32;
+ 
+@@ -335,2 +336,4 @@ function createTray(callbacks) {
+     tray = new Tray(loadTrayImage('idle'));
++    // Windows convention: left-click opens the app, right-click the menu.
++    tray.on('click', () => callbacks.onOpenWindow());
+     updateTrayMenu(callbacks);
+diff --git a/harness/capture.js b/harness/capture.js
+index d394eec..8b3c7da 100644
+--- a/harness/capture.js
++++ b/harness/capture.js
+@@ -25,3 +25,4 @@
+ const { chromium } = require('playwright');
+-const { execSync } = require('child_process');
++const { execSync, execFileSync } = require('child_process');
++const { getBrowser } = require('../lib/browser');
+ const fs = require('fs');
+@@ -227,4 +228,5 @@ function isChromeRunning() {
+     if (platform === 'win32') {
+-      const output = execSync('tasklist /FI "IMAGENAME eq chrome.exe"', { encoding: 'utf8' });
+-      return output.toLowerCase().includes('chrome.exe');
++      const { exe } = getBrowser();
++      const output = execSync(`tasklist /FI "IMAGENAME eq ${exe}"`, { encoding: 'utf8', windowsHide: true });
++      return output.toLowerCase().includes(exe);
+     }
+@@ -249,5 +251,14 @@ function killProcessesByProfileDir(profileDir) {
+     if (platform === 'win32') {
+-      execSync(`wmic process where "CommandLine like '%${profileDir.replace(/\\/g, '\\\\')}%'" call terminate`, {
+-        stdio: 'ignore',
+-      });
++      // wmic no longer ships with Windows 11. The directory goes through the
++      // environment so its characters never need escaping.
++      execFileSync(
++        'powershell.exe',
++        [
++          '-NoProfile',
++          '-NonInteractive',
++          '-Command',
++          `Get-CimInstance Win32_Process -Filter "Name='${getBrowser().exe}'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:FRANKOS_KILL_DIR) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
++        ],
++        { stdio: 'ignore', windowsHide: true, env: { ...process.env, FRANKOS_KILL_DIR: profileDir } }
++      );
+       return;
+@@ -256,3 +267,3 @@ function killProcessesByProfileDir(profileDir) {
+   } catch (err) {
+-    // pkill/wmic exit non-zero when nothing matched -- not an error,
++    // pkill/powershell exit non-zero when nothing matched -- not an error,
+     // there was just nothing left standing to kill.
+@@ -276,2 +287,5 @@ const CLOSE_TIMEOUT_MS = 20000;
+ 
++// Windows can keep profile files locked for a moment after the browser exits.
++const RM_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
++
+ async function closeWithTimeout(label, profileDir, closeFn, timeoutMs = CLOSE_TIMEOUT_MS) {
+@@ -1436,3 +1450,10 @@ async function runCapture(effectiveConfig, options = {}) {
+   const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-'));
+-  fs.cpSync(profileDir, tempProfileDir, { recursive: true });
++  try {
++    fs.cpSync(profileDir, tempProfileDir, { recursive: true });
++  } catch (err) {
++    // A file locked by another program fails the copy on Windows -- don't
++    // leave half of a real browser profile behind in the temp folder.
++    fs.rmSync(tempProfileDir, RM_OPTIONS);
++    throw err;
++  }
+ 
+@@ -1460,3 +1481,3 @@ async function runCapture(effectiveConfig, options = {}) {
+     realContext = await chromium.launchPersistentContext(tempProfileDir, {
+-      channel: 'chrome',
++      channel: getBrowser().channel,
+       headless: false,
+@@ -1476,3 +1497,3 @@ async function runCapture(effectiveConfig, options = {}) {
+     console.error(err.message);
+-    fs.rmSync(tempProfileDir, { recursive: true, force: true });
++    fs.rmSync(tempProfileDir, RM_OPTIONS);
+     // Throw rather than exit the process here — this runs the same way
+@@ -1496,3 +1517,3 @@ async function runCapture(effectiveConfig, options = {}) {
+   const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
+-    channel: 'chrome',
++    channel: getBrowser().channel,
+     headless: false,
+@@ -1677,4 +1698,4 @@ async function runCapture(effectiveConfig, options = {}) {
+     await closeWithTimeout('Fresh Chrome', freshProfileDir, () => freshContext.close());
+-    fs.rmSync(tempProfileDir, { recursive: true, force: true });
+-    fs.rmSync(freshProfileDir, { recursive: true, force: true });
++    fs.rmSync(tempProfileDir, RM_OPTIONS);
++    fs.rmSync(freshProfileDir, RM_OPTIONS);
+     if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
+@@ -1724,3 +1745,3 @@ async function main() {
+   if (isChromeRunning()) {
+-    console.error('Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and run again.');
++    console.error(`${getBrowser().name} is running. Quit it completely, including its system tray icon, and run again.`);
+     process.exit(1);
+@@ -1740,2 +1761,3 @@ module.exports = {
+   isChromeRunning,
++  killProcessesByProfileDir,
+   saveLocalProfileConfig,
+diff --git a/harness/ui/about.html b/harness/ui/about.html
+index b547409..e2a237d 100644
+--- a/harness/ui/about.html
++++ b/harness/ui/about.html
+@@ -198,3 +198,3 @@
+       <p>The Great Confuser runs every persona at once. The more you run it, the more your data becomes more confusing, and much less valuable to the brokers profiting off your profiles.</p>
+-      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small menu bar icon to show it's working.</p>
++      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small system tray icon to show it's working.</p>
+       <p>FrankOS is free. If it's doing its job, <a href="https://buymeacoffee.com/frankos" target="_blank" rel="noopener">you can support FrankOS here</a>.</p>
+diff --git a/harness/ui/main.js b/harness/ui/main.js
+index 1a7a3dd..850c0f4 100644
+--- a/harness/ui/main.js
++++ b/harness/ui/main.js
+@@ -54,2 +54,3 @@ const { recordFrankSubmission } = require('../frank-submit-stats');
+ const { getUnlockStatus, POINTS_PER_FRANK_SUBMISSION } = require('../frankpoints');
++const { getBrowser } = require('../../lib/browser');
+ const { openPersonaContext, visitOneSite } = require('../../lib/persona-runtime');
+@@ -293,2 +294,5 @@ function createWindow() {
+     height: 820,
++    // styles.css draws the title bar (body::before); keep color and height in step.
++    titleBarStyle: 'hidden',
++    titleBarOverlay: { color: '#002d5d', symbolColor: '#ffffff', height: 36 },
+     webPreferences: {
+@@ -408,3 +412,4 @@ function registerIpcHandlers() {
+     if (isChromeRunning()) {
+-      return 'Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and try again.';
++      const { name } = getBrowser();
++      return `${name} is running. Quit it completely (check the system tray, and Task Manager if it keeps running in the background) and try again.`;
+     }
+diff --git a/harness/ui/settings.html b/harness/ui/settings.html
+index 9e54f78..d0fcd28 100644
+--- a/harness/ui/settings.html
++++ b/harness/ui/settings.html
+@@ -16,3 +16,3 @@
+       <p>FrankOS reads your real Chrome profile to measure your baseline prices. Tell it where that profile lives — this only needs to be done once.</p>
+-      <p class="setup-tip">Not sure what to put here? Open Chrome, go to <code>chrome://version</code>, and find <strong>Profile Path</strong> — it'll look something like <code>/Users/you/Library/Application Support/Google/Chrome/Default</code>. Everything up to the last folder goes in "Chrome profile folder" below; that last folder name (usually "Default") goes in "Which profile inside it?".</p>
++      <p class="setup-tip">Not sure what to put here? Open Chrome, go to <code>chrome://version</code>, and find <strong>Profile Path</strong> — it'll look something like <code>C:\Users\you\AppData\Local\Google\Chrome\User Data\Default</code>. Everything up to the last folder goes in "Chrome profile folder" below; that last folder name (usually "Default") goes in "Which profile inside it?". No Chrome on this PC? FrankOS uses Microsoft Edge instead: find the same line at <code>edge://version</code>.</p>
+ 
+@@ -21,3 +21,3 @@
+           <span>Chrome profile folder</span>
+-          <input type="text" id="profileDir" placeholder="/Users/you/Library/Application Support/Google/Chrome">
++          <input type="text" id="profileDir" placeholder="C:\Users\you\AppData\Local\Google\Chrome\User Data">
+         </label>
+diff --git a/harness/ui/styles.css b/harness/ui/styles.css
+index 5388c61..3d98859 100644
+--- a/harness/ui/styles.css
++++ b/harness/ui/styles.css
+@@ -42,2 +42,3 @@
+   --fg-on-accent: var(--brand-900);
++  --titlebar-height: 36px;
+   /* Type */
+@@ -65,4 +66,29 @@ body {
+   box-sizing: border-box;
++  padding-top: var(--titlebar-height);
+ }
+ 
++/* The window's title bar: drag area behind the native window buttons. */
++body::before {
++  content: 'FrankOS';
++  position: fixed;
++  inset: 0 0 auto;
++  z-index: 1000;
++  height: var(--titlebar-height);
++  padding-left: 16px;
++  box-sizing: border-box;
++  background: var(--surface-brand);
++  color: var(--fg-on-brand);
++  font-size: 12px;
++  font-weight: 600;
++  line-height: var(--titlebar-height);
++  -webkit-app-region: drag;
++}
++
++::-webkit-scrollbar { width: 10px; height: 10px; }
++::-webkit-scrollbar-track { background: transparent; }
++html::-webkit-scrollbar { background: var(--surface-sunken); }
++html::-webkit-scrollbar-track { margin-top: var(--titlebar-height); }
++::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: var(--radius-pill); background: var(--neutral-300) content-box; }
++::-webkit-scrollbar-thumb:hover { background-color: var(--neutral-500); }
++
+ a { color: var(--brand-700); }
+diff --git a/lib/auto-update.js b/lib/auto-update.js
+index 8995e90..e8ff4c3 100644
+--- a/lib/auto-update.js
++++ b/lib/auto-update.js
+@@ -46,2 +46,9 @@ let manualCheckPending = false;
+ 
++// The releases repo only has Mac builds so far, which electron-updater
++// reports as a long raw 404.
++function describeError(err) {
++  if (err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return 'No official Windows release of FrankOS has been published yet.';
++  return err ? err.message : 'Unknown error.';
++}
++
+ let started = false;
+@@ -92,3 +99,3 @@ function startAutoUpdate() {
+         title: 'Could not check for updates',
+-        message: err ? err.message : 'Unknown error.',
++        message: describeError(err),
+       });
+@@ -116,3 +123,3 @@ function checkNow({ manual = false } = {}) {
+     if (manualCheckPending) {
+-      dialog.showMessageBox({ type: 'error', title: 'Could not check for updates', message: err.message });
++      dialog.showMessageBox({ type: 'error', title: 'Could not check for updates', message: describeError(err) });
+     }
+diff --git b/lib/browser.js b/lib/browser.js
+new file mode 100644
+index 0000000..f00c275
+--- /dev/null
++++ b/lib/browser.js
+@@ -0,0 +1,19 @@
++// Picks the installed browser to drive: Google Chrome, or Microsoft Edge on
++// a Windows machine without Chrome (same engine, same profile layout).
++const fs = require('fs');
++const path = require('path');
++
++const CHROME = { channel: 'chrome', name: 'Chrome', exe: 'chrome.exe' };
++const EDGE = { channel: 'msedge', name: 'Edge', exe: 'msedge.exe' };
++
++// Checked on every call so installing Chrome takes effect without a restart.
++function getBrowser() {
++  if (process.platform !== 'win32') return CHROME;
++  // The same places Playwright's own channel lookup checks.
++  const roots = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean);
++  const installed = (...parts) => roots.some((root) => fs.existsSync(path.join(root, ...parts)));
++  if (installed('Google', 'Chrome', 'Application', 'chrome.exe')) return CHROME;
++  return installed('Microsoft', 'Edge', 'Application', 'msedge.exe') ? EDGE : CHROME;
++}
++
++module.exports = { getBrowser };
+diff --git a/lib/persona-runtime.js b/lib/persona-runtime.js
+index 81ea537..64ecb2f 100644
+--- a/lib/persona-runtime.js
++++ b/lib/persona-runtime.js
+@@ -9,2 +9,3 @@
+ const { chromium } = require('playwright');
++const { getBrowser } = require('./browser');
+ const { isSafeInternalLink } = require('./safe-links');
+@@ -78,3 +79,3 @@ async function openPersonaContext(profileDir, device) {
+   const context = await chromium.launchPersistentContext(profileDir, {
+-    channel: 'chrome',
++    channel: getBrowser().channel,
+     headless: false,
+diff --git a/main.js b/main.js
+index d6ce58c..fb6582e 100644
+--- a/main.js
++++ b/main.js
+@@ -24,2 +24,7 @@ const autoUpdate = require('./lib/auto-update');
+ 
++// Windows starts a new process on every launch (macOS refocuses the running
++// app), and a second copy would double every background session.
++if (!app.requestSingleInstanceLock()) app.exit();
++app.on('second-instance', () => app.whenReady().then(harnessUi.showWindow));
++
+ app.whenReady().then(() => {
+@@ -31,32 +36,5 @@ app.whenReady().then(() => {
+   harnessUi.showWindow();
+-  // The top-of-screen application menu -- separate from the tray's own
+-  // right-click menu (engine/main.js), which still exists as-is. Without
+-  // this, Electron falls back to a generic default menu with no working
+-  // Edit items, which silently breaks Cmd+C/Cmd+V in every text field
+-  // (the feedback box, the Catch AI Pricers URL list) since macOS only
+-  // recognizes those shortcuts when a menu actually defines them.
+-  Menu.setApplicationMenu(
+-    Menu.buildFromTemplate([
+-      {
+-        label: 'FrankOS',
+-        submenu: [
+-          { label: 'About FrankOS', click: () => harnessUi.showAboutPage() },
+-          { type: 'separator' },
+-          { label: 'Check for Updates', click: () => autoUpdate.checkNow({ manual: true }) },
+-          { type: 'separator' },
+-          { role: 'quit' },
+-        ],
+-      },
+-      { role: 'editMenu' },
+-      {
+-        label: 'Window',
+-        submenu: [
+-          { label: 'Open FrankOS', click: () => harnessUi.showWindow() },
+-          { type: 'separator' },
+-          { role: 'minimize' },
+-          { role: 'zoom' },
+-        ],
+-      },
+-    ])
+-  );
++  // No menu bar: the window's own Menu and the tray menu cover all of it, and
++  // Windows text fields handle copy/paste without one.
++  Menu.setApplicationMenu(null);
+   // No-ops entirely when running unpackaged (`npm start` from a git
