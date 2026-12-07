@@ -11,18 +11,24 @@ FrankOS is made by its [original author](https://github.com/kyleoparr-cell), who
 
 ## Install
 
-This repo holds the Windows changes, not FrankOS itself. The build script downloads the official Mac release, applies the changes and makes a Windows installer on your PC.
+1. [Download the ZIP](https://github.com/silicateee/frankos-releases/archive/refs/heads/main.zip), right-click it and choose **Extract All**.
+2. In the extracted folder, double-click **Install-FrankOS.cmd**. If Windows shows a warning, choose **More info**, then **Run anyway**.
 
-1. Install [Git](https://git-scm.com/download/win) and [Node.js](https://nodejs.org) 22.12 or newer.
-2. In PowerShell, run:
+The installer adds [Git](https://git-scm.com/download/win) and [Node.js](https://nodejs.org) 22.12 or newer if you don't have them, and Windows may ask for permission. It then builds FrankOS, installs it and opens it. This takes a few minutes and needs an internet connection.
 
-   ```powershell
-   git clone https://github.com/silicateee/frankos-releases.git
-   cd frankos-releases
-   powershell -ExecutionPolicy Bypass -File .\build.ps1
-   ```
+This repo holds the Windows changes, not FrankOS itself, so the installer downloads the official Mac release and applies the changes on your PC.
 
-3. Run `dist\FrankOS-Setup-0.3.4.exe`. The installer isn't signed, so Windows may show a SmartScreen warning. Choose **More info**, then **Run anyway**.
+### Build it yourself
+
+With Git and Node.js installed, run this in PowerShell:
+
+```powershell
+git clone https://github.com/silicateee/frankos-releases.git
+cd frankos-releases
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+Then run `dist\FrankOS-Setup-0.3.4.exe`.
 
 ## Set up
 
@@ -47,6 +53,7 @@ Closing FrankOS leaves it running in the system tray. To quit, right-click the t
 
 | Problem | Fix |
 | --- | --- |
+| The installer says winget was not found | Install Git and Node.js from the links above, then run it again. |
 | "Chrome is running" (or Edge) | Quit the browser from the system tray. If it's still running, end it in Task Manager. |
 | Scans look signed out | Chrome and Edge protect saved logins, so the copied profile may not be signed in. |
 | A scan finds few prices | Some stores block automated browsers. Windowless Chrome and Edge are the easiest to spot, so try a Firefox profile. |
@@ -58,6 +65,7 @@ Quit FrankOS from the tray, then remove it in **Windows Settings > Apps > Instal
 
 ## What's in this repo
 
+- `Install-FrankOS.cmd`, `install.ps1`: install Git and Node.js if needed, then build and install FrankOS
 - `windows.patch`: the Windows changes to FrankOS
 - `build.ps1`: downloads FrankOS, applies the patch and builds the installer
 - `package.json`, `package-lock.json`: build settings and dependency versions

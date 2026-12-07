@@ -3,3 +3,6 @@
 
 # Line-ending conversion would stop the patch from applying
 *.patch -text
+
+# Batch files need Windows line endings
+*.cmd text eol=crlf
