@@ -11,24 +11,12 @@ FrankOS is made by its [original author](https://github.com/kyleoparr-cell), who
 
 ## Install
 
-1. [Download the ZIP](https://github.com/silicateee/frankos-releases/archive/refs/heads/main.zip), right-click it and choose **Extract All**.
-2. In the extracted folder, double-click **Install-FrankOS.cmd**. If Windows shows a warning, choose **More info**, then **Run anyway**.
+1. Download [FrankOS-Setup.exe](https://github.com/silicateee/frankos-releases/releases/latest/download/FrankOS-Setup.exe).
+2. Run it and follow the steps. You need an internet connection, but no administrator rights.
 
-The installer adds [Git](https://git-scm.com/download/win) and [Node.js](https://nodejs.org) 22.12 or newer if you don't have them, and Windows may ask for permission. It then builds FrankOS, installs it and opens it. This takes a few minutes and needs an internet connection.
+The installer isn't signed yet, so Windows may show a SmartScreen warning. Choose **More info**, then **Run anyway**.
 
-This repo holds the Windows changes, not FrankOS itself, so the installer downloads the official Mac release and applies the changes on your PC.
-
-### Build it yourself
-
-With Git and Node.js installed, run this in PowerShell:
-
-```powershell
-git clone https://github.com/silicateee/frankos-releases.git
-cd frankos-releases
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-```
-
-Then run `dist\FrankOS-Setup-0.3.4.exe`.
+FrankOS updates itself from this repo's [releases](https://github.com/silicateee/frankos-releases/releases).
 
 ## Set up
 
@@ -53,22 +41,20 @@ Closing FrankOS leaves it running in the system tray. To quit, right-click the t
 
 | Problem | Fix |
 | --- | --- |
-| The installer says winget was not found | Install Git and Node.js from the links above, then run it again. |
 | "Chrome is running" (or Edge) | Quit the browser from the system tray. If it's still running, end it in Task Manager. |
 | Scans look signed out | Chrome and Edge protect saved logins, so the copied profile may not be signed in. |
 | A scan finds few prices | Some stores block automated browsers. Windowless Chrome and Edge are the easiest to spot, so try a Firefox profile. |
-| "No official Windows release" when checking for updates | Expected. Updates come from the original repo, which only has Mac builds so far. If a newer Windows build appears there, FrankOS downloads it and replaces this port. |
+| "FrankOS could not be downloaded" during setup | Setup fetches a 4 MB file from GitHub. Check your connection or firewall, then click **Retry**. |
 
 ## Uninstall
 
 Quit FrankOS from the tray, then remove it in **Windows Settings > Apps > Installed apps**. To delete its saved data too, delete `%APPDATA%\FrankOS`.
 
-## What's in this repo
+## How it's built
 
-- `Install-FrankOS.cmd`, `install.ps1`: install Git and Node.js if needed, then build and install FrankOS
-- `windows.patch`: the Windows changes to FrankOS
-- `build.ps1`: downloads FrankOS, applies the patch and builds the installer
-- `package.json`, `package-lock.json`: build settings and dependency versions
+The original FrankOS code belongs to its author and isn't in this repo or in the installer. During setup, `setup/assemble.js` downloads it from the [official release](https://github.com/kyleoparr-cell/frankos-releases/releases/tag/v0.3.4), checks it, and applies `windows.patch`.
+
+GitHub Actions builds and publishes the installer whenever a version tag is pushed. To build it yourself, install [Node.js](https://nodejs.org) 22.12 or newer and run `npm ci`, then `npm run dist`.
 
 ## License
 

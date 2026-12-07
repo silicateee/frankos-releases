@@ -441,7 +441,7 @@ index 0000000..a11e068
 +@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 diff --git b/harness/ui/app.html b/harness/ui/app.html
 new file mode 100644
-index 0000000..8e664a4
+index 0000000..4b88821
 --- /dev/null
 +++ b/harness/ui/app.html
 @@ -0,0 +1,27 @@
@@ -457,7 +457,7 @@ index 0000000..8e664a4
 +<body>
 +  <nav class="sidebar" aria-label="Main">
 +    <div class="brand">
-+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5c0 4-3 6.5-7 8-4-1.5-7-4-7-8z"></path><path d="M8 11.5c1.5-3 2.5-3 4 0 1.5-3 2.5-3 4 0"></path></svg>
++      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z"></path><circle cx="7.5" cy="7.5" r="1"></circle></svg>
 +      <span>FrankOS</span>
 +    </div>
 +    <div id="nav"></div>
@@ -1591,25 +1591,24 @@ index 3a51d8a..040d028 100644
 -// Small padlock badge stamped on the bottom-right corner of a locked tile.
 -const LOCK_BADGE_ICON = "<rect x=\"5\" y=\"10.5\" width=\"14\" height=\"9.5\" rx=\"2\"></rect><path d=\"M8 10.5V7.5a4 4 0 0 1 8 0v3\"></path>";
 diff --git a/lib/auto-update.js b/lib/auto-update.js
-index 8995e90..e8ff4c3 100644
+index 8995e90..35079e8 100644
 --- a/lib/auto-update.js
 +++ b/lib/auto-update.js
-@@ -46,2 +46,9 @@ let manualCheckPending = false;
+@@ -46,2 +46,8 @@ let manualCheckPending = false;
  
-+// The releases repo only has Mac builds so far, which electron-updater
-+// reports as a long raw 404.
++// A release without a Windows build is a long raw 404 from electron-updater.
 +function describeError(err) {
-+  if (err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return 'No official Windows release of FrankOS has been published yet.';
++  if (err && err.code === 'ERR_UPDATER_CHANNEL_FILE_NOT_FOUND') return 'The newest release has no Windows version yet. Try again later.';
 +  return err ? err.message : 'Unknown error.';
 +}
 +
  let started = false;
-@@ -92,3 +99,3 @@ function startAutoUpdate() {
+@@ -92,3 +98,3 @@ function startAutoUpdate() {
          title: 'Could not check for updates',
 -        message: err ? err.message : 'Unknown error.',
 +        message: describeError(err),
        });
-@@ -116,3 +123,3 @@ function checkNow({ manual = false } = {}) {
+@@ -116,3 +122,3 @@ function checkNow({ manual = false } = {}) {
      if (manualCheckPending) {
 -      dialog.showMessageBox({ type: 'error', title: 'Could not check for updates', message: err.message });
 +      dialog.showMessageBox({ type: 'error', title: 'Could not check for updates', message: describeError(err) });

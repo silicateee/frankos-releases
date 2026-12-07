@@ -2,8 +2,8 @@ MIT License
 
 Copyright (c) 2026 silicateee
 
-This license covers only the Windows port files in this repository (the build
-script, documentation, configuration and the changes made by windows.patch).
+This license covers only the Windows port files in this repository (the setup
+files, icons, documentation, configuration and the changes made by windows.patch).
 FrankOS itself, including any FrankOS code quoted as context or removed lines
 in windows.patch, belongs to its original author and is not covered.
 

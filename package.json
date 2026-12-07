@@ -1,12 +1,11 @@
 {
   "name": "frankos",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "private": true,
-  "description": "FrankOS noise engine",
-  "author": "FrankOS",
+  "description": "FrankOS for Windows (unofficial)",
+  "author": "silicateee",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
     "dist": "electron-builder --win --x64 --publish never"
   },
   "dependencies": {
@@ -23,21 +22,30 @@
     "productName": "FrankOS",
     "files": [
       "main.js",
-      "engine",
-      "harness",
-      "lib",
+      "windows.patch",
+      "setup/assemble.js",
+      "setup/tray-icons",
       "!node_modules/sql.js/dist/{*debug*,*asm-memory*,sql-asm*,*browser*,*inline*,*.zip,worker*}"
     ],
     "win": {
       "target": "nsis"
     },
     "nsis": {
-      "artifactName": "FrankOS-Setup-${version}.${ext}"
+      "artifactName": "FrankOS-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "include": "setup/installer.nsh",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp"
     },
     "publish": {
       "provider": "github",
-      "owner": "kyleoparr-cell",
-      "repo": "frankos-releases"
-    }
-  }
+      "owner": "silicateee",
+      "repo": "frankos-releases",
+      "releaseType": "release"
+    },
+    "copyright": "Windows version by silicateee. FrankOS belongs to its original author.",
+    "asar": false
+  },
+  "license": "SEE LICENSE IN LICENSE"
 }
