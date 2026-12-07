@@ -32,7 +32,7 @@ To use a different profile, choose it in **Menu > Settings** and click **Save**.
 
 ## Use
 
-- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close that browser completely first. Scans earn points.
+- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close that browser completely first. From Firefox, only cookies and site data are copied. Scans earn points.
 - **Put on a persona:** points unlock personas, which browse real sites from your home connection in a separate profile of the same browser.
 - **Background Mode:** runs personas while you're away from the computer. It's off by default; turn it on in **Menu > Settings**.
 

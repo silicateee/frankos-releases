@@ -14,7 +14,7 @@ index fc30149..adbfef5 100644
 +    tray.on('click', () => callbacks.onOpenWindow());
      updateTrayMenu(callbacks);
 diff --git a/harness/capture.js b/harness/capture.js
-index d394eec..530f639 100644
+index d394eec..4317215 100644
 --- a/harness/capture.js
 +++ b/harness/capture.js
 @@ -24,4 +24,5 @@
@@ -84,7 +84,7 @@ index d394eec..530f639 100644
    const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-'));
 -  fs.cpSync(profileDir, tempProfileDir, { recursive: true });
 +  try {
-+    await copyProfile(profileDir, tempProfileDir);
++    await copyProfile(profileDir, tempProfileDir, browser === FIREFOX);
 +  } catch (err) {
 +    // A file locked by another program fails the copy on Windows -- don't
 +    // leave half of a real browser profile behind in the temp folder.
@@ -92,14 +92,27 @@ index d394eec..530f639 100644
 +    throw err;
 +  }
  
-@@ -1459,5 +1486,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1452,6 +1479,5 @@ async function runCapture(effectiveConfig, options = {}) {
+   // actually being saved (saveReport), same as the screenshot evidence
+-  // below.
+-  const harPaths = saveReport
+-    ? { real: path.join(BASELINE_DIR, `${runId}-real.har`), fresh: path.join(BASELINE_DIR, `${runId}-fresh.har`) }
+-    : null;
++  // below. Never recorded for the real profile: headers are kept, so the
++  // file would hold the person's live login cookies in plain text.
++  const freshHarPath = saveReport ? path.join(BASELINE_DIR, `${runId}-fresh.har`) : null;
+ 
+@@ -1459,5 +1485,3 @@ async function runCapture(effectiveConfig, options = {}) {
    try {
 -    realContext = await chromium.launchPersistentContext(tempProfileDir, {
 -      channel: 'chrome',
 -      headless: false,
 +    realContext = await launchBrowser(tempProfileDir, {
        // Without this, Chrome exposes a flag (navigator.webdriver) that
-@@ -1473,6 +1498,6 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1470,9 +1494,8 @@ async function runCapture(effectiveConfig, options = {}) {
+       ],
+-      ...(harPaths ? { recordHar: { path: harPaths.real, content: 'omit' } } : {}),
+     });
    } catch (err) {
 -    console.error('Could not open Chrome with your real profile.');
 -    console.error('This usually means Chrome is still running — close all Chrome windows and try again.');
@@ -109,7 +122,7 @@ index d394eec..530f639 100644
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 +    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
      // Throw rather than exit the process here — this runs the same way
-@@ -1480,6 +1505,6 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1480,6 +1503,6 @@ async function runCapture(effectiveConfig, options = {}) {
      // and exiting the whole process would take the window down with it.
 -    throw new Error('Could not open Chrome with your real profile — see the log above.');
 +    throw new Error(`Could not open ${browser.name} with your real profile — see the log above.`);
@@ -118,26 +131,34 @@ index d394eec..530f639 100644
 -  console.log('Opening a fresh throwaway Chrome window with no cookies or history...');
 +  console.log(`Opening a fresh throwaway ${browser.name} window with no cookies or history...`);
    // launchPersistentContext against a brand-new, empty temp dir (thrown
-@@ -1495,5 +1520,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1495,7 +1518,5 @@ async function runCapture(effectiveConfig, options = {}) {
    const freshProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-fresh-'));
 -  const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
 -    channel: 'chrome',
 -    headless: false,
 +  const freshContext = await launchBrowser(freshProfileDir, {
      args: ['--disable-blink-features=AutomationControlled'],
-@@ -1677,4 +1700,4 @@ async function runCapture(effectiveConfig, options = {}) {
+-    ...(harPaths ? { recordHar: { path: harPaths.fresh, content: 'omit' } } : {}),
++    ...(freshHarPath ? { recordHar: { path: freshHarPath, content: 'omit' } } : {}),
+   });
+@@ -1677,4 +1698,4 @@ async function runCapture(effectiveConfig, options = {}) {
      await closeWithTimeout('Fresh Chrome', freshProfileDir, () => freshContext.close());
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 -    fs.rmSync(freshProfileDir, { recursive: true, force: true });
 +    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
 +    await fs.promises.rm(freshProfileDir, RM_OPTIONS);
      if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
-@@ -1724,3 +1747,3 @@ async function main() {
+@@ -1714,3 +1735,3 @@ async function runCapture(effectiveConfig, options = {}) {
+   console.log(`Saved: ${outPath}`);
+-  console.log(`Saved network traces: ${harPaths.real} / ${harPaths.fresh}`);
++  console.log(`Saved network trace: ${freshHarPath}`);
+   if (fs.existsSync(evidenceDir)) {
+@@ -1724,3 +1745,3 @@ async function main() {
    if (isChromeRunning()) {
 -    console.error('Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and run again.');
 +    console.error(`${getBrowser().name} is running. Quit it completely, including its system tray icon, and run again.`);
      process.exit(1);
-@@ -1740,2 +1763,3 @@ module.exports = {
+@@ -1740,2 +1761,3 @@ module.exports = {
    isChromeRunning,
 +  killProcessesByProfileDir,
    saveLocalProfileConfig,
@@ -474,30 +495,32 @@ index 0000000..aac784a
 +module.exports = { CHROME, EDGE, FIREFOX, installedBrowsers, getBrowser, launchBrowser, launchPersona, firefoxDevice };
 diff --git b/lib/copy-profile.js b/lib/copy-profile.js
 new file mode 100644
-index 0000000..f6b9bc6
+index 0000000..4c58225
 --- /dev/null
 +++ b/lib/copy-profile.js
-@@ -0,0 +1,23 @@
-+// Copies a browser profile without freezing the window, leaving out
-+// websites' offline files and caches. Those can run to many gigabytes, and
-+// prices depend on cookies and site data, which are kept.
+@@ -0,0 +1,25 @@
++// Copies what a price check needs from a browser profile, without freezing
++// the window.
 +const fs = require('fs');
 +const path = require('path');
 +
-+const SKIPPED = [
-+  // Firefox, inside the profile folder
-+  /^storage\/default\/[^/]+\/(cache|fs)$/,
-+  // Chrome and Edge, inside each profile of the data folder
-+  /^[^/]+\/(Cache|Code Cache|GPUCache|File System|Service Worker\/CacheStorage)$/,
-+];
++// Only cookies and site data. Never copy prefs.js or the rest: they link the
++// copy to the real profile, and Firefox then registers the temporary copy as
++// the person's main profile (profiles.ini, Profile Groups).
++const FIREFOX_KEPT = [/^cookies\.sqlite(-wal)?$/, /^webappsstore\.sqlite(-wal)?$/, /^storage$/, /^storage\/default(\/|$)/];
++// Websites' offline files and caches, which can run to many gigabytes.
++const FIREFOX_SKIPPED = /^storage\/default\/[^/]+\/(cache|fs)$/;
++const CHROMIUM_SKIPPED = /^[^/]+\/(Cache|Code Cache|GPUCache|File System|Service Worker\/CacheStorage)$/;
 +
-+function isSkipped(relativePath) {
-+  const normalized = relativePath.split(path.sep).join('/');
-+  return SKIPPED.some((pattern) => pattern.test(normalized));
++function isCopied(relativePath, isFirefox) {
++  const name = relativePath.split(path.sep).join('/');
++  if (name === '') return true;
++  if (isFirefox) return FIREFOX_KEPT.some((pattern) => pattern.test(name)) && !FIREFOX_SKIPPED.test(name);
++  return !CHROMIUM_SKIPPED.test(name);
 +}
 +
-+function copyProfile(from, to) {
-+  return fs.promises.cp(from, to, { recursive: true, filter: (source) => !isSkipped(path.relative(from, source)) });
++function copyProfile(from, to, isFirefox) {
++  return fs.promises.cp(from, to, { recursive: true, filter: (source) => isCopied(path.relative(from, source), isFirefox) });
 +}
 +
 +module.exports = { copyProfile };
@@ -708,10 +731,10 @@ index d6ce58c..3ab9472 100644
    // No-ops entirely when running unpackaged (`npm start` from a git
 diff --git b/test/copy-profile.test.js b/test/copy-profile.test.js
 new file mode 100644
-index 0000000..02eadb3
+index 0000000..2f618aa
 --- /dev/null
 +++ b/test/copy-profile.test.js
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,33 @@
 +// Run with: node --test
 +const test = require('node:test');
 +const assert = require('node:assert');
@@ -720,21 +743,30 @@ index 0000000..02eadb3
 +const path = require('node:path');
 +const { copyProfile } = require('../lib/copy-profile');
 +
-+test('keeps cookies and site data, skips offline files and caches', async () => {
++async function copiedFiles(files, isFirefox) {
 +  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-test-'));
-+  const kept = ['cookies.sqlite', 'storage/default/site/ls/data.sqlite', 'storage/default/site/idb/1.sqlite', 'Default/Network/Cookies', 'Default/Local Storage/a'];
-+  const skipped = ['storage/default/site/cache/a', 'storage/default/site/fs/a', 'Default/Cache/Cache_Data/a', 'Default/Service Worker/CacheStorage/a'];
 +  try {
-+    for (const file of [...kept, ...skipped]) {
++    for (const file of files) {
 +      fs.mkdirSync(path.dirname(path.join(dir, 'from', file)), { recursive: true });
 +      fs.writeFileSync(path.join(dir, 'from', file), 'x');
 +    }
-+    await copyProfile(path.join(dir, 'from'), path.join(dir, 'to'));
-+    for (const file of kept) assert.ok(fs.existsSync(path.join(dir, 'to', file)), file);
-+    for (const file of skipped) assert.ok(!fs.existsSync(path.join(dir, 'to', file)), file);
++    await copyProfile(path.join(dir, 'from'), path.join(dir, 'to'), isFirefox);
++    return files.filter((file) => fs.existsSync(path.join(dir, 'to', file)));
 +  } finally {
 +    fs.rmSync(dir, { recursive: true, force: true });
 +  }
++}
++
++test('Firefox: copies only cookies and site data, never settings or logins', async () => {
++  const kept = ['cookies.sqlite', 'cookies.sqlite-wal', 'storage/default/site/ls/data.sqlite', 'storage/default/site/idb/1.sqlite'];
++  const skipped = ['prefs.js', 'user.js', 'logins.json', 'key4.db', 'signedInUser.json', 'storage/permanent/chrome/a', 'storage/default/site/cache/a', 'storage/default/site/fs/a'];
++  assert.deepStrictEqual(await copiedFiles([...kept, ...skipped], true), kept);
++});
++
++test('Chrome and Edge: copies everything but caches', async () => {
++  const kept = ['Local State', 'Default/Network/Cookies', 'Default/Local Storage/a'];
++  const skipped = ['Default/Cache/Cache_Data/a', 'Default/Service Worker/CacheStorage/a'];
++  assert.deepStrictEqual(await copiedFiles([...kept, ...skipped], false), kept);
 +});
 diff --git b/test/find-profiles.test.js b/test/find-profiles.test.js
 new file mode 100644
