@@ -14,7 +14,7 @@ index fc30149..adbfef5 100644
 +    tray.on('click', () => callbacks.onOpenWindow());
      updateTrayMenu(callbacks);
 diff --git a/harness/capture.js b/harness/capture.js
-index d394eec..4317215 100644
+index d394eec..19792e8 100644
 --- a/harness/capture.js
 +++ b/harness/capture.js
 @@ -24,4 +24,5 @@
@@ -25,7 +25,11 @@ index d394eec..4317215 100644
 +const { FIREFOX, getBrowser, launchBrowser } = require('../lib/browser');
 +const { copyProfile } = require('../lib/copy-profile');
  const fs = require('fs');
-@@ -227,4 +228,5 @@ function isChromeRunning() {
+@@ -36,3 +37,2 @@ const { recordSiteScanned, recordScanRunCompleted } = require('./baseline-stats'
+ const { recordSurveillancePricerFound } = require('./surveillance-stats');
+-const { recordTrackersSeen } = require('./tracker-stats');
+ 
+@@ -227,4 +227,5 @@ function isChromeRunning() {
      if (platform === 'win32') {
 -      const output = execSync('tasklist /FI "IMAGENAME eq chrome.exe"', { encoding: 'utf8' });
 -      return output.toLowerCase().includes('chrome.exe');
@@ -33,7 +37,7 @@ index d394eec..4317215 100644
 +      const output = execSync(`tasklist /FI "IMAGENAME eq ${exe}"`, { encoding: 'utf8', windowsHide: true });
 +      return output.toLowerCase().includes(exe);
      }
-@@ -249,5 +251,14 @@ function killProcessesByProfileDir(profileDir) {
+@@ -249,5 +250,14 @@ function killProcessesByProfileDir(profileDir) {
      if (platform === 'win32') {
 -      execSync(`wmic process where "CommandLine like '%${profileDir.replace(/\\/g, '\\\\')}%'" call terminate`, {
 -        stdio: 'ignore',
@@ -51,18 +55,22 @@ index d394eec..4317215 100644
 +        { stdio: 'ignore', windowsHide: true, env: { ...process.env, FRANKOS_KILL_DIR: profileDir } }
 +      );
        return;
-@@ -256,3 +267,3 @@ function killProcessesByProfileDir(profileDir) {
+@@ -256,3 +266,3 @@ function killProcessesByProfileDir(profileDir) {
    } catch (err) {
 -    // pkill/wmic exit non-zero when nothing matched -- not an error,
 +    // pkill/powershell exit non-zero when nothing matched -- not an error,
      // there was just nothing left standing to kill.
-@@ -276,2 +287,5 @@ const CLOSE_TIMEOUT_MS = 20000;
+@@ -276,2 +286,5 @@ const CLOSE_TIMEOUT_MS = 20000;
  
 +// Windows can keep profile files locked for a moment after the browser exits.
 +const RM_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 +
  async function closeWithTimeout(label, profileDir, closeFn, timeoutMs = CLOSE_TIMEOUT_MS) {
-@@ -1426,5 +1440,11 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1182,3 +1195,2 @@ function checkForSurveillancePricing(captured, checkDivergence = true) {
+   const trackers = [...(captured.real?.trackers || []), ...(captured.fresh?.trackers || [])];
+-  recordTrackersSeen(trackers.length);
+   const pricingTrackers = trackers.filter((tracker) => tracker.category === PRICING_TRACKER_CATEGORY);
+@@ -1426,5 +1438,11 @@ async function runCapture(effectiveConfig, options = {}) {
  
 -  const profileDir = effectiveConfig.chromeProfileDir;
 -  console.log(`\nOpening the operator's real Chrome profile at: ${profileDir}`);
@@ -77,7 +85,7 @@ index d394eec..4317215 100644
 +  console.log(`\nOpening your real ${browser.name} profile at: ${profileDir}`);
 +  console.log(`Make sure ${browser.name} is fully closed before this runs, or the browser may fail to start.`);
  
-@@ -1434,5 +1454,12 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1434,5 +1452,12 @@ async function runCapture(effectiveConfig, options = {}) {
    // back to your real profile, even in theory.
 -  console.log('Copying your Chrome profile to a temporary folder...');
 +  console.log(`Copying your ${browser.name} profile to a temporary folder...`);
@@ -92,7 +100,7 @@ index d394eec..4317215 100644
 +    throw err;
 +  }
  
-@@ -1452,6 +1479,5 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1452,6 +1477,5 @@ async function runCapture(effectiveConfig, options = {}) {
    // actually being saved (saveReport), same as the screenshot evidence
 -  // below.
 -  const harPaths = saveReport
@@ -102,14 +110,14 @@ index d394eec..4317215 100644
 +  // file would hold the person's live login cookies in plain text.
 +  const freshHarPath = saveReport ? path.join(BASELINE_DIR, `${runId}-fresh.har`) : null;
  
-@@ -1459,5 +1485,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1459,5 +1483,3 @@ async function runCapture(effectiveConfig, options = {}) {
    try {
 -    realContext = await chromium.launchPersistentContext(tempProfileDir, {
 -      channel: 'chrome',
 -      headless: false,
 +    realContext = await launchBrowser(tempProfileDir, {
        // Without this, Chrome exposes a flag (navigator.webdriver) that
-@@ -1470,9 +1494,8 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1470,9 +1492,8 @@ async function runCapture(effectiveConfig, options = {}) {
        ],
 -      ...(harPaths ? { recordHar: { path: harPaths.real, content: 'omit' } } : {}),
      });
@@ -122,7 +130,7 @@ index d394eec..4317215 100644
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 +    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
      // Throw rather than exit the process here — this runs the same way
-@@ -1480,6 +1503,6 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1480,6 +1501,6 @@ async function runCapture(effectiveConfig, options = {}) {
      // and exiting the whole process would take the window down with it.
 -    throw new Error('Could not open Chrome with your real profile — see the log above.');
 +    throw new Error(`Could not open ${browser.name} with your real profile — see the log above.`);
@@ -131,7 +139,7 @@ index d394eec..4317215 100644
 -  console.log('Opening a fresh throwaway Chrome window with no cookies or history...');
 +  console.log(`Opening a fresh throwaway ${browser.name} window with no cookies or history...`);
    // launchPersistentContext against a brand-new, empty temp dir (thrown
-@@ -1495,7 +1518,5 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1495,7 +1516,5 @@ async function runCapture(effectiveConfig, options = {}) {
    const freshProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-fresh-'));
 -  const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
 -    channel: 'chrome',
@@ -141,29 +149,29 @@ index d394eec..4317215 100644
 -    ...(harPaths ? { recordHar: { path: harPaths.fresh, content: 'omit' } } : {}),
 +    ...(freshHarPath ? { recordHar: { path: freshHarPath, content: 'omit' } } : {}),
    });
-@@ -1677,4 +1698,4 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1677,4 +1696,4 @@ async function runCapture(effectiveConfig, options = {}) {
      await closeWithTimeout('Fresh Chrome', freshProfileDir, () => freshContext.close());
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 -    fs.rmSync(freshProfileDir, { recursive: true, force: true });
 +    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
 +    await fs.promises.rm(freshProfileDir, RM_OPTIONS);
      if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
-@@ -1714,3 +1735,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1714,3 +1733,3 @@ async function runCapture(effectiveConfig, options = {}) {
    console.log(`Saved: ${outPath}`);
 -  console.log(`Saved network traces: ${harPaths.real} / ${harPaths.fresh}`);
 +  console.log(`Saved network trace: ${freshHarPath}`);
    if (fs.existsSync(evidenceDir)) {
-@@ -1724,3 +1745,3 @@ async function main() {
+@@ -1724,3 +1743,3 @@ async function main() {
    if (isChromeRunning()) {
 -    console.error('Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and run again.');
 +    console.error(`${getBrowser().name} is running. Quit it completely, including its system tray icon, and run again.`);
      process.exit(1);
-@@ -1740,2 +1761,3 @@ module.exports = {
+@@ -1740,2 +1759,3 @@ module.exports = {
    isChromeRunning,
 +  killProcessesByProfileDir,
    saveLocalProfileConfig,
 diff --git a/harness/ui/about.html b/harness/ui/about.html
-index b547409..11f2b0f 100644
+index b547409..49106a4 100644
 --- a/harness/ui/about.html
 +++ b/harness/ui/about.html
 @@ -51,3 +51,3 @@
@@ -171,21 +179,123 @@ index b547409..11f2b0f 100644
 -      <p>FrankOS runs a growing cast of personas in your Chrome browser — a rancher, a jetsetter, a carnivore, a vegan, and more. Each with its own emulated device. Each building up its own real browsing history. None of them touch your real account.</p>
 +      <p>FrankOS runs a growing cast of personas in your browser — a rancher, a jetsetter, a carnivore, a vegan, and more. Each with its own emulated device. Each building up its own real browsing history. None of them touch your real account.</p>
  
+@@ -90,3 +90,3 @@
+       <h2>How to use FrankOS</h2>
+-      <p>Start earning FrankPoints with a Baseline Scan. It's a read-only check that tells you what prices and ads your real profile encounters.</p>
++      <p>Start with a Baseline Scan. It's a read-only check that tells you what prices and ads your real profile encounters.</p>
+ 
+@@ -110,4 +110,4 @@
+             <div style="display:inline-flex;align-self:flex-start;align-items:baseline;gap:7px;padding:9px 14px;border-radius:12px;background:var(--teal-500);color:var(--brand-900);animation:a4-pop 6s cubic-bezier(.2,.9,.3,1) infinite">
+-              <span style="font-family:var(--font-display);font-size:26px;line-height:1">+250</span>
+-              <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase">FrankPoints</span>
++              <span style="font-family:var(--font-display);font-size:26px;line-height:1">20</span>
++              <span style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase">Pages checked</span>
+             </div>
+@@ -122,3 +122,3 @@
+ 
+-      <p>If you suspect a site is using surveillance pricing, Catch AI Pricers runs the same real-vs-fresh comparison against URLs you paste in. Catching one earns bonus FrankPoints. Sending them to Frank earns even more.</p>
++      <p>If you suspect a site is using surveillance pricing, Catch AI Pricers runs the same real-vs-fresh comparison against URLs you paste in. You can send the ones you catch to Frank.</p>
+ 
+@@ -173,3 +173,3 @@
+ 
+-      <p>The more FrankPoints, the more you level up. Unlock personas, get more FrankPoints, and eventually you can unleash The Great Confuser.</p>
++      <p>Run any persona on its own, or unleash The Great Confuser to mix them all together.</p>
+ 
 @@ -198,3 +198,3 @@
        <p>The Great Confuser runs every persona at once. The more you run it, the more your data becomes more confusing, and much less valuable to the brokers profiting off your profiles.</p>
 -      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small menu bar icon to show it's working.</p>
 +      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small system tray icon to show it's working.</p>
        <p>FrankOS is free. If it's doing its job, <a href="https://buymeacoffee.com/frankos" target="_blank" rel="noopener">you can support FrankOS here</a>.</p>
+diff --git a/harness/ui/index.html b/harness/ui/index.html
+index 596f4cf..269f98f 100644
+--- a/harness/ui/index.html
++++ b/harness/ui/index.html
+@@ -17,2 +17,3 @@
+         <a href="settings.html">Settings</a>
++        <a href="progress.html">Activity</a>
+         <a href="analysis.html">Analysis</a>
+@@ -22,9 +23,2 @@
+     </nav>
+-    <div class="hero-progress">
+-      <div class="progress-track">
+-        <div class="progress-fill" id="frankpointsProgressFill"></div>
+-      </div>
+-      <a class="hero-rank-link" id="frankpointsRankLink" href="progress.html"></a>
+-      <span class="hero-points-label" id="frankpointsPointsLabel"></span>
+-    </div>
+     <div class="hero-portrait-slot hero-photo-wrap">
+@@ -79,3 +73,3 @@
+           <span class="scan-tile-title">Catch AI pricers</span>
+-          <span class="scan-tile-sub">Earn bonus FrankPoints.</span>
++          <span class="scan-tile-sub">Check any store for surveillance pricing.</span>
+         </span>
+@@ -135,27 +129,27 @@
+       </div>
+-      <p>Toy with big tech. Browse as someone else. Earn FrankPoints.</p>
++      <p>Toy with big tech. Browse as someone else.</p>
+       <div id="personaRunStatus"></div>
+       <div class="persona-buttons">
+-        <button class="button-outline small" data-persona="Cheapskate"><span class="persona-icon-tile"></span><span class="persona-name">Cheapskate</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="North Oaks Resident"><span class="persona-icon-tile"></span><span class="persona-name">North Oaks Resident</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Bat Fan"><span class="persona-icon-tile"></span><span class="persona-name">Bat Fan</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Salamander Lover"><span class="persona-icon-tile"></span><span class="persona-name">Salamander Lover</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Rancher"><span class="persona-icon-tile"></span><span class="persona-name">Rancher</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Comedian"><span class="persona-icon-tile"></span><span class="persona-name">Comedian</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Yacht Bro"><span class="persona-icon-tile"></span><span class="persona-name">Yacht Bro</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Jetsetter"><span class="persona-icon-tile"></span><span class="persona-name">Jetsetter</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Train Enthusiast"><span class="persona-icon-tile"></span><span class="persona-name">Train Enthusiast</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Can't Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Poop</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Can't Not Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Not Poop</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Bodybuilder"><span class="persona-icon-tile"></span><span class="persona-name">Bodybuilder</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Endurance Athlete"><span class="persona-icon-tile"></span><span class="persona-name">Endurance Athlete</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Tech Maximalist"><span class="persona-icon-tile"></span><span class="persona-name">Tech Maximalist</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Luddite"><span class="persona-icon-tile"></span><span class="persona-name">Luddite</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Strict Carnivore"><span class="persona-icon-tile"></span><span class="persona-name">Strict Carnivore</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Strict Vegan"><span class="persona-icon-tile"></span><span class="persona-name">Strict Vegan</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Loud Car Guy"><span class="persona-icon-tile"></span><span class="persona-name">Loud Car Guy</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Birdwatcher"><span class="persona-icon-tile"></span><span class="persona-name">Birdwatcher</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="New To Welding"><span class="persona-icon-tile"></span><span class="persona-name">New To Welding</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Early Retiree"><span class="persona-icon-tile"></span><span class="persona-name">Early Retiree</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
+-        <button class="button-outline small" data-persona="Expecting Parent"><span class="persona-icon-tile"></span><span class="persona-name">Expecting Parent</span><span class="persona-lock-label"></span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Cheapskate"><span class="persona-icon-tile"></span><span class="persona-name">Cheapskate</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="North Oaks Resident"><span class="persona-icon-tile"></span><span class="persona-name">North Oaks Resident</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Bat Fan"><span class="persona-icon-tile"></span><span class="persona-name">Bat Fan</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Salamander Lover"><span class="persona-icon-tile"></span><span class="persona-name">Salamander Lover</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Rancher"><span class="persona-icon-tile"></span><span class="persona-name">Rancher</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Comedian"><span class="persona-icon-tile"></span><span class="persona-name">Comedian</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Yacht Bro"><span class="persona-icon-tile"></span><span class="persona-name">Yacht Bro</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Jetsetter"><span class="persona-icon-tile"></span><span class="persona-name">Jetsetter</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Train Enthusiast"><span class="persona-icon-tile"></span><span class="persona-name">Train Enthusiast</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Can't Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Poop</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Can't Not Poop"><span class="persona-icon-tile"></span><span class="persona-name">Can't Not Poop</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Bodybuilder"><span class="persona-icon-tile"></span><span class="persona-name">Bodybuilder</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Endurance Athlete"><span class="persona-icon-tile"></span><span class="persona-name">Endurance Athlete</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Tech Maximalist"><span class="persona-icon-tile"></span><span class="persona-name">Tech Maximalist</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Luddite"><span class="persona-icon-tile"></span><span class="persona-name">Luddite</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Strict Carnivore"><span class="persona-icon-tile"></span><span class="persona-name">Strict Carnivore</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Strict Vegan"><span class="persona-icon-tile"></span><span class="persona-name">Strict Vegan</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Loud Car Guy"><span class="persona-icon-tile"></span><span class="persona-name">Loud Car Guy</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Birdwatcher"><span class="persona-icon-tile"></span><span class="persona-name">Birdwatcher</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="New To Welding"><span class="persona-icon-tile"></span><span class="persona-name">New To Welding</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Early Retiree"><span class="persona-icon-tile"></span><span class="persona-name">Early Retiree</span><span class="persona-run-count"></span></button>
++        <button class="button-outline small" data-persona="Expecting Parent"><span class="persona-icon-tile"></span><span class="persona-name">Expecting Parent</span><span class="persona-run-count"></span></button>
+       </div>
+@@ -191,3 +185,2 @@
+       <button id="confuserButton" class="button-outline">LET CHAOS REIGN</button>
+-      <div id="confuserLockLabel"></div>
+       <div id="confuserStatus"></div>
 diff --git a/harness/ui/main.js b/harness/ui/main.js
-index 1a7a3dd..21245bc 100644
+index 1a7a3dd..edcb2d0 100644
 --- a/harness/ui/main.js
 +++ b/harness/ui/main.js
-@@ -54,2 +54,4 @@ const { recordFrankSubmission } = require('../frank-submit-stats');
- const { getUnlockStatus, POINTS_PER_FRANK_SUBMISSION } = require('../frankpoints');
+@@ -52,4 +52,4 @@ const { loadBaselineStats, computeStreak: computeBaselineStreak } = require('../
+ const { loadSurveillanceStats } = require('../surveillance-stats');
+-const { recordFrankSubmission } = require('../frank-submit-stats');
+-const { getUnlockStatus, POINTS_PER_FRANK_SUBMISSION } = require('../frankpoints');
 +const { getBrowser } = require('../../lib/browser');
 +const { findProfiles } = require('../../lib/find-profiles');
  const { openPersonaContext, visitOneSite } = require('../../lib/persona-runtime');
-@@ -289,2 +291,14 @@ function confuserStatus() {
+@@ -289,2 +289,14 @@ function confuserStatus() {
  
 +// First start: use the most used browser profile. If none can be found, the
 +// window opens on Settings instead.
@@ -200,63 +310,456 @@ index 1a7a3dd..21245bc 100644
 +}
 +
  function createWindow() {
-@@ -293,2 +307,5 @@ function createWindow() {
+@@ -293,2 +305,5 @@ function createWindow() {
      height: 820,
 +    // styles.css draws the title bar (body::before); keep color and height in step.
 +    titleBarStyle: 'hidden',
 +    titleBarOverlay: { color: '#002d5d', symbolColor: '#ffffff', height: 36 },
      webPreferences: {
-@@ -393,2 +410,4 @@ function registerIpcHandlers() {
+@@ -393,2 +408,4 @@ function registerIpcHandlers() {
  
 +  ipcMain.handle('setup:find-profiles', () => findProfiles());
 +
    ipcMain.handle('setup:save', (event, values) => {
-@@ -396,3 +415,3 @@ function registerIpcHandlers() {
+@@ -396,3 +413,3 @@ function registerIpcHandlers() {
      if (!chromeProfileDir) {
 -      return { ok: false, error: 'Chrome profile folder is required.' };
 +      return { ok: false, error: 'Profile folder is required.' };
      }
-@@ -408,3 +427,4 @@ function registerIpcHandlers() {
+@@ -408,3 +425,4 @@ function registerIpcHandlers() {
      if (isChromeRunning()) {
 -      return 'Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and try again.';
 +      const { name } = getBrowser();
 +      return `${name} is running. Quit it completely (check the system tray, and Task Manager if it keeps running in the background) and try again.`;
      }
-@@ -412,3 +432,3 @@ function registerIpcHandlers() {
+@@ -412,3 +430,3 @@ function registerIpcHandlers() {
      if (!freshConfig.chromeProfileDir || freshConfig.chromeProfileDir === 'REPLACE_ME') {
 -      return 'Chrome profile folder isn\'t set up yet — use the Edit link to set it up first.';
 +      return 'No browser profile is set up yet — choose one in Menu > Settings first.';
      }
-@@ -930,2 +950,2 @@ function registerIpcHandlers() {
+@@ -581,7 +599,3 @@ function registerIpcHandlers() {
+       }
+-      // 50 FrankPoints per domain, but only the first time it's ever
+-      // actually sent -- clicking Send to Frank again on the same
+-      // catches doesn't earn it twice.
+-      const newlyCredited = recordFrankSubmission(stats.flaggedDomains);
+-      return { ok: true, count: stats.flaggedDomains.length, pointsEarned: newlyCredited * POINTS_PER_FRANK_SUBMISSION };
++      return { ok: true, count: stats.flaggedDomains.length };
+     } catch (err) {
+@@ -687,4 +701,2 @@ function registerIpcHandlers() {
+ 
+-  ipcMain.handle('unlock:get-status', () => getUnlockStatus());
+-
+   // Shared by persona:run and confuser:run below -- only one of either
+@@ -706,8 +718,2 @@ function registerIpcHandlers() {
+   ipcMain.handle('persona:run', async (event, personaName) => {
+-    const unlock = getUnlockStatus();
+-    const unlockInfo = unlock.personas[personaName];
+-    if (!unlockInfo || !unlockInfo.unlocked) {
+-      return { ok: false, error: 'This persona is still locked.' };
+-    }
+-
+     const entry = CONFUSER_PERSONAS.find((persona) => persona.name === personaName);
+@@ -780,13 +786,2 @@ function registerIpcHandlers() {
+   ipcMain.handle('confuser:run', async (event) => {
+-    if (!getUnlockStatus().confuserUnlocked) {
+-      return {
+-        locked: true,
+-        pagesVisited: 0,
+-        totalPages: 0,
+-        personasTouched: [],
+-        totalPersonas: CONFUSER_PERSONAS.length,
+-        status: confuserStatus(),
+-      };
+-    }
+-
+     const send = (line) => event.sender.send('confuser:log', line);
+@@ -930,2 +925,2 @@ function registerIpcHandlers() {
  
 -module.exports = { showWindow, showAboutPage, registerIpcHandlers };
 +module.exports = { autoSetup, showWindow, showAboutPage, registerIpcHandlers };
+diff --git a/harness/ui/persona-icons.js b/harness/ui/persona-icons.js
+index 3a51d8a..040d028 100644
+--- a/harness/ui/persona-icons.js
++++ b/harness/ui/persona-icons.js
+@@ -34,9 +34 @@ const PERSONA_ICONS = {
+ };
+-
+-// The "locked" glyph -- a question mark, drawn in the same monoline style as
+-// every unlocked persona icon, so a locked tile still looks like it belongs to
+-// the same icon set rather than a generic placeholder.
+-const LOCKED_PERSONA_ICON = "<path d=\"M8.6 9c0-2 1.5-3.4 3.4-3.4 2 0 3.4 1.3 3.4 3.1 0 1.6-1 2.4-2.2 3.2-1 .7-1.4 1.4-1.4 2.6v.6\"></path><circle cx=\"11.8\" cy=\"18.4\" r=\"1.05\"></circle>";
+-
+-// Small padlock badge stamped on the bottom-right corner of a locked tile.
+-const LOCK_BADGE_ICON = "<rect x=\"5\" y=\"10.5\" width=\"14\" height=\"9.5\" rx=\"2\"></rect><path d=\"M8 10.5V7.5a4 4 0 0 1 8 0v3\"></path>";
 diff --git a/harness/ui/preload.js b/harness/ui/preload.js
-index 11d9b2e..835a042 100644
+index 11d9b2e..1eac8d3 100644
 --- a/harness/ui/preload.js
 +++ b/harness/ui/preload.js
-@@ -63,2 +63,3 @@ contextBridge.exposeInMainWorld('setupAPI', {
+@@ -33,6 +33,2 @@ contextBridge.exposeInMainWorld('personaAPI', {
+ 
+-contextBridge.exposeInMainWorld('unlockAPI', {
+-  getStatus: () => ipcRenderer.invoke('unlock:get-status'),
+-});
+-
+ contextBridge.exposeInMainWorld('autorunAPI', {
+@@ -63,2 +59,3 @@ contextBridge.exposeInMainWorld('setupAPI', {
    getDefaults: () => ipcRenderer.invoke('harness:get-defaults'),
 +  findProfiles: () => ipcRenderer.invoke('setup:find-profiles'),
    save: (values) => ipcRenderer.invoke('setup:save', values),
 diff --git a/harness/ui/privacy.html b/harness/ui/privacy.html
-index 9c6485b..4f961dc 100644
+index 9c6485b..37cbefd 100644
 --- a/harness/ui/privacy.html
 +++ b/harness/ui/privacy.html
+@@ -20,3 +20,3 @@
+       <h2>What stays on your machine</h2>
+-      <p>Every persona's browsing history and cookies, every baseline scan, every stat FrankOS tracks — FrankPoints, streaks, caught domains, trackers seen — all of it lives in one folder on your own computer. None of it uploads anywhere automatically. Deleting that folder deletes all of it; nothing is kept anywhere else.</p>
++      <p>Every persona's browsing history and cookies, every baseline scan, every stat FrankOS tracks — streaks, caught domains, trackers seen — all of it lives in one folder on your own computer. None of it uploads anywhere automatically. Deleting that folder deletes all of it; nothing is kept anywhere else.</p>
+     </div>
 @@ -41,3 +41,3 @@
        <h2>What FrankOS will never do</h2>
 -      <p>Touch your real browser profile, cookies, or logged-in sessions — the one feature that reads your real Chrome profile (the baseline scan) is strictly read-only and never writes to it. Create an account or sign you up for anything. Submit a form on your behalf. Click an ad, affiliate link, or sponsored result. Add anything to a cart or start a checkout. Route your traffic through a proxy or VPN — home IP only, always. These aren't settings that can be turned on; they're not built into the app at all.</p>
 +      <p>Touch your real browser profile, cookies, or logged-in sessions — the one feature that reads your real browser profile (the baseline scan) is strictly read-only and never writes to it. To pick your most used profile, FrankOS also counts recent visits in your browser history; that count stays on your machine. Create an account or sign you up for anything. Submit a form on your behalf. Click an ad, affiliate link, or sponsored result. Add anything to a cart or start a checkout. Route your traffic through a proxy or VPN — home IP only, always. These aren't settings that can be turned on; they're not built into the app at all.</p>
      </div>
+diff --git a/harness/ui/progress.html b/harness/ui/progress.html
+index 897830c..6a595e5 100644
+--- a/harness/ui/progress.html
++++ b/harness/ui/progress.html
+@@ -4,3 +4,3 @@
+ <meta charset="UTF-8">
+-<title>FrankOS Progress</title>
++<title>FrankOS Activity</title>
+ <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+@@ -21,11 +21,5 @@
+ 
+-    <div class="card">
+-      <h2>Your rank</h2>
+-      <p>Every scan, catch, and persona adds up.</p>
+-      <div class="rank-ladder" id="rankLadder"></div>
+-    </div>
+-
+     <div class="card" id="aiPricersCard" style="display:none;">
+       <h2>AI pricers found</h2>
+-      <p>Report verified AI-pricing domains to Frank. Get 50 FrankPoints for each one.</p>
++      <p>Report verified AI-pricing domains to Frank.</p>
+       <div class="roster-summary" id="frankCatchSummary"></div>
+diff --git a/harness/ui/progress.js b/harness/ui/progress.js
+index ab97736..d0b3706 100644
+--- a/harness/ui/progress.js
++++ b/harness/ui/progress.js
+@@ -1,14 +1 @@
+-// Keep this list in sync with FRANKPOINTS_RANKS in renderer.js -- this
+-// is the only other page that needs it, so it's duplicated here rather
+-// than pulled in as a shared file.
+-const FRANKPOINTS_RANKS = [
+-  { threshold: 0, title: 'Rising Static' },
+-  { threshold: 1500, title: 'Youanon' },
+-  { threshold: 3750, title: 'Someone In The Iron Mask' },
+-  { threshold: 7500, title: 'Datawraith' },
+-  { threshold: 15000, title: 'Professor Neverclocked' },
+-  { threshold: 30000, title: "Broker's Devastation" },
+-];
+-
+-const rankLadderDiv = document.getElementById('rankLadder');
+ const scanStreakBadge = document.getElementById('scanStreakBadge');
+@@ -51,28 +38,2 @@ function renderAiPricersSummary(stats) {
+ 
+-function renderRankLadder(totalPoints) {
+-  rankLadderDiv.innerHTML = FRANKPOINTS_RANKS.map((rank, i) => {
+-    const reached = totalPoints >= rank.threshold;
+-    const next = FRANKPOINTS_RANKS[i + 1];
+-    const isCurrent = reached && (!next || totalPoints < next.threshold);
+-
+-    let status;
+-    if (isCurrent) status = 'Current rank';
+-    else if (reached) status = '✓ Reached';
+-    else status = `🔒 ${(rank.threshold - totalPoints).toLocaleString()} pts to go`;
+-
+-    // The name of a rank you haven't reached yet is part of what
+-    // unlocking it reveals -- show ??? in its place until then, same
+-    // as a locked persona's name stays hidden on the roster.
+-    const title = reached ? rank.title : '???';
+-
+-    return `
+-      <div class="rank-row ${isCurrent ? 'current' : ''} ${reached ? 'reached' : 'locked'}">
+-        <span class="rank-title">${title}</span>
+-        <span class="rank-points">${rank.threshold.toLocaleString()} pts</span>
+-        <span class="rank-status">${status}</span>
+-      </div>
+-    `;
+-  }).join('');
+-}
+-
+ function buildPriceRow(kindLabel, price) {
+@@ -191,6 +152,4 @@ sendToFrankButton.addEventListener('click', async () => {
+   sendToFrankButton.textContent = 'Report AI pricers to Frank';
+-  if (result.ok && result.pointsEarned > 0) {
+-    setStatusText(frankSendStatusDiv, `Sent ${result.count} domain(s) to Frank. Thank you! +${result.pointsEarned} FrankPoints.`, 'ok');
+-  } else if (result.ok) {
+-    setStatusText(frankSendStatusDiv, `Sent ${result.count} domain(s) to Frank. Thank you! (Already credited -- no new points this time.)`, 'ok');
++  if (result.ok) {
++    setStatusText(frankSendStatusDiv, `Sent ${result.count} domain(s) to Frank. Thank you!`, 'ok');
+   } else {
+@@ -223,4 +182,3 @@ sendFeedbackButton.addEventListener('click', async () => {
+ async function render() {
+-  const [unlock, baselineStats, surveillanceStats, frankStatus] = await Promise.all([
+-    window.unlockAPI.getStatus(),
++  const [baselineStats, surveillanceStats, frankStatus] = await Promise.all([
+     window.statsAPI.getBaseline(),
+@@ -230,3 +188,2 @@ async function render() {
+ 
+-  renderRankLadder(unlock.totalPoints);
+   renderStreakBadge(scanStreakBadge, baselineStats.streak);
 diff --git a/harness/ui/renderer.js b/harness/ui/renderer.js
-index 3e929a3..996113d 100644
+index 3e929a3..c3e9d4b 100644
 --- a/harness/ui/renderer.js
 +++ b/harness/ui/renderer.js
-@@ -419,3 +419,3 @@ confuserButton.addEventListener('click', async () => {
+@@ -10,11 +10,5 @@ const scanStopButton = document.getElementById('scanStopButton');
+ 
+-const frankpointsProgressFill = document.getElementById('frankpointsProgressFill');
+-const frankpointsRankLink = document.getElementById('frankpointsRankLink');
+-const frankpointsPointsLabel = document.getElementById('frankpointsPointsLabel');
+-
+ const confuserButton = document.getElementById('confuserButton');
+-const confuserLockLabelDiv = document.getElementById('confuserLockLabel');
+ const confuserStatusDiv = document.getElementById('confuserStatus');
+ const confuserCardIcon = document.getElementById('confuserCardIcon');
+-const confuserCard = document.querySelector('.card-confuser');
+ const personaRunStatusDiv = document.getElementById('personaRunStatus');
+@@ -59,91 +53,2 @@ document.addEventListener('click', (event) => {
+ 
+-// Both progress bars are lifetime counters, not per-run ones — they never
+-// reset, so coming back tomorrow and scanning again keeps building the
+-// same bar instead of starting over from zero. Each "rank" is a
+-// milestone; the bar shows how far into the current rank you are and
+-// what's next. Ranks are just for framing the same real numbers, not a
+-// separate score — the number itself (FrankPoints, pages visited) is
+-// what actually happened.
+-//
+-// FrankPoints is the one combined "how much chaos have you caused data
+-// brokers" number — see harness/frankpoints.js for how it's actually
+-// computed (scans + surveillance-pricing catches, weighted heavily +
+-// third-party trackers, weighted lightly). This bar and the persona
+-// unlock tiers both read from the same total.
+-const FRANKPOINTS_RANKS = [
+-  { threshold: 0, title: 'Rising Static' },
+-  { threshold: 1500, title: 'Youanon' },
+-  { threshold: 3750, title: 'Someone In The Iron Mask' },
+-  { threshold: 7500, title: 'Datawraith' },
+-  { threshold: 15000, title: 'Professor Neverclocked' },
+-  { threshold: 30000, title: "Broker's Devastation" },
+-];
+-
+-function rankFor(ranks, value) {
+-  let current = ranks[0];
+-  let next = null;
+-  for (const rank of ranks) {
+-    if (value >= rank.threshold) current = rank;
+-    else {
+-      next = rank;
+-      break;
+-    }
+-  }
+-  return { current, next };
+-}
+-
+-// rankState is a small { lastTitle: null } object the caller keeps
+-// around per bar, just so this can tell "you only just now reached this
+-// rank" apart from "you were already at this rank" and only pop the
+-// animation on an actual level-up.
+-//
+-// The rank name is its own link through to progress.html (which has
+-// the full ladder and roster), and the point total sits below it as
+-// its own line -- not the exact math to the next rank, since the bar's
+-// fill already shows progress visually and each locked persona button
+-// already says exactly how many points it needs.
+-function renderLifetimeBar(fillDiv, rankLinkEl, pointsLabelEl, ranks, value, rankState) {
+-  const { current, next } = rankFor(ranks, value);
+-
+-  if (!next) {
+-    fillDiv.style.width = '100%';
+-    fillDiv.classList.add('maxed');
+-  } else {
+-    const span = next.threshold - current.threshold;
+-    const into = value - current.threshold;
+-    const pct = Math.min(100, Math.round((into / span) * 100));
+-    fillDiv.style.width = `${pct}%`;
+-    fillDiv.classList.remove('maxed');
+-  }
+-  rankLinkEl.textContent = current.title;
+-  pointsLabelEl.textContent = `${value.toLocaleString()} pts`;
+-
+-  if (rankState.lastTitle !== null && rankState.lastTitle !== current.title) {
+-    // Removing and re-adding the class (with a reflow forced in between
+-    // by reading offsetWidth) restarts the pop animation even if the
+-    // last one is still mid-play.
+-    fillDiv.classList.remove('rank-up');
+-    void fillDiv.offsetWidth;
+-    fillDiv.classList.add('rank-up');
+-  }
+-  rankState.lastTitle = current.title;
+-}
+-
+-const frankpointsRankState = { lastTitle: null };
+-
+-// Returns the unlock snapshot it fetched, so callers that also need to
+-// update persona/Confuser lock state don't have to fetch it twice.
+-async function refreshFrankPoints() {
+-  const unlock = await window.unlockAPI.getStatus();
+-  renderLifetimeBar(
+-    frankpointsProgressFill,
+-    frankpointsRankLink,
+-    frankpointsPointsLabel,
+-    FRANKPOINTS_RANKS,
+-    unlock.totalPoints,
+-    frankpointsRankState
+-  );
+-  return unlock;
+-}
+-
+ function svgIcon(innerPaths, strokeWidth) {
+@@ -152,45 +57,5 @@ function svgIcon(innerPaths, strokeWidth) {
+ 
+-// The grid renders 5 tiles per row at the app's normal window size --
+-// those first five keep their name visible even while locked, so
+-// there's always a visible "here's what's coming first" instead of the
+-// whole roster being a total mystery. Computed once from DOM order, so
+-// it always matches whatever the first five buttons actually are.
+-const FIRST_ROW_PERSONA_COUNT = 5;
+-const firstRowPersonaNames = new Set(
+-  Array.from(document.querySelectorAll('.persona-buttons button[data-persona]'))
+-    .slice(0, FIRST_ROW_PERSONA_COUNT)
+-    .map((button) => button.dataset.persona)
+-);
+-
+-function refreshPersonaLockState(unlock) {
+-  document.querySelectorAll('.persona-buttons button[data-persona]').forEach((button) => {
+-    const name = button.dataset.persona;
+-    const info = unlock.personas[name];
+-    if (!info) return;
+-
+-    const iconTile = button.querySelector('.persona-icon-tile');
+-    const nameSpan = button.querySelector('.persona-name');
+-    const lockLabel = button.querySelector('.persona-lock-label');
+-
+-    button.disabled = !info.unlocked;
+-
+-    if (info.unlocked) {
+-      button.title = '';
+-      lockLabel.textContent = '';
+-      nameSpan.textContent = name;
+-      iconTile.classList.remove('locked');
+-      iconTile.innerHTML = svgIcon(PERSONA_ICONS[name] || '', '1.6');
+-    } else {
+-      button.title = `Locked — reach ${info.pointsNeeded.toLocaleString()} FrankPoints to unlock (you have ${unlock.totalPoints.toLocaleString()})`;
+-      lockLabel.textContent = `🔒 ${info.pointsNeeded.toLocaleString()} pts`;
+-      // Every locked persona outside the first row stays a question
+-      // mark, name and all, until it actually unlocks.
+-      nameSpan.textContent = firstRowPersonaNames.has(name) ? name : '';
+-      iconTile.classList.add('locked');
+-      iconTile.innerHTML =
+-        svgIcon(LOCKED_PERSONA_ICON, '1.6') +
+-        `<span class="persona-lock-badge">${svgIcon(LOCK_BADGE_ICON, '2.2')}</span>`;
+-    }
+-  });
+-}
++document.querySelectorAll('.persona-buttons button[data-persona]').forEach((button) => {
++  button.querySelector('.persona-icon-tile').innerHTML = svgIcon(PERSONA_ICONS[button.dataset.persona] || '', '1.6');
++});
+ 
+@@ -257,14 +122,2 @@ window.harnessAPI.onLog((line) => appendLine(heroActivityLog, line));
+ 
+-// The main process already wrote this site's visit to disk (see
+-// baseline-stats.js) by the time this event arrives, so refetching is
+-// always accurate — no need to guess the new total client-side. A scan
+-// is the only thing that moves FrankPoints (scans, surveillance catches,
+-// and trackers all happen during one), so this is also the only place
+-// that needs to re-check persona/Confuser lock state.
+-window.harnessAPI.onProgress(async () => {
+-  const unlock = await refreshFrankPoints();
+-  refreshPersonaLockState(unlock);
+-  refreshConfuserStatus(unlock);
+-});
+-
+ // Whatever page happens to be loaded when a scan (started here or from
+@@ -305,5 +158,3 @@ window.harnessAPI.onDone(async (result) => {
+ 
+-  const unlock = await refreshFrankPoints();
+-  refreshPersonaLockState(unlock);
+-  await refreshConfuserStatus(unlock);
++  await refreshConfuserStatus();
+ 
+@@ -330,23 +181,4 @@ function describeConfuserStatus(status) {
+ 
+-// unlock is optional — pass it in when the caller already has a fresh
+-// one (e.g. right after a scan) to avoid fetching it twice.
+-async function refreshConfuserStatus(unlock) {
+-  const [status, resolvedUnlock] = await Promise.all([
+-    window.confuserAPI.getStatus(),
+-    unlock || window.unlockAPI.getStatus(),
+-  ]);
+-
+-  confuserCard.classList.toggle('locked', !resolvedUnlock.confuserUnlocked);
+-
+-  if (!resolvedUnlock.confuserUnlocked) {
+-    confuserButton.disabled = true;
+-    confuserButton.title = `Locked — reach ${resolvedUnlock.confuserPointsNeeded.toLocaleString()} FrankPoints to unlock (you have ${resolvedUnlock.totalPoints.toLocaleString()})`;
+-    // Same reduced "🔒 X pts" look as a locked persona -- the session
+-    // count below is real usage, so it stays hidden until unlocked.
+-    confuserLockLabelDiv.textContent = `🔒 ${resolvedUnlock.confuserPointsNeeded.toLocaleString()} pts`;
+-    confuserStatusDiv.textContent = '';
+-    return;
+-  }
+-
+-  confuserLockLabelDiv.textContent = '';
++async function refreshConfuserStatus() {
++  const status = await window.confuserAPI.getStatus();
+   setStatusText(confuserStatusDiv, describeConfuserStatus(status));
+@@ -373,8 +205,3 @@ refreshPersonaStats();
+ 
+-async function initFrankPointsAndUnlocks() {
+-  const unlock = await refreshFrankPoints();
+-  refreshPersonaLockState(unlock);
+-  await refreshConfuserStatus(unlock);
+-}
+-initFrankPointsAndUnlocks();
++refreshConfuserStatus();
+ 
+@@ -419,3 +246,3 @@ confuserButton.addEventListener('click', async () => {
  
 -  const confirmed = confirm('Run The Great Confuser now?\n\nThis opens real browser windows and runs every unlocked persona, in a shuffled order, one after another.');
-+  const confirmed = confirm('Run The Great Confuser now?\n\nThis runs every unlocked persona, in a shuffled order, one after another.');
++  const confirmed = confirm('Run The Great Confuser now?\n\nThis runs every persona, in a shuffled order, one after another.');
    if (!confirmed) return;
+@@ -441,4 +268,3 @@ confuserButton.addEventListener('click', async () => {
+   await refreshPersonaStats();
+-  const unlock = await refreshFrankPoints();
+-  refreshPersonaLockState(unlock);
++  setAllPersonaButtonsDisabled(false);
+   // refreshConfuserStatus below sets confuserStatusDiv's text too (the
+@@ -446,7 +272,5 @@ confuserButton.addEventListener('click', async () => {
+   // has to be set after it, or it'd get overwritten immediately.
+-  await refreshConfuserStatus(unlock);
++  await refreshConfuserStatus();
+ 
+-  if (result.locked) {
+-    setStatusText(confuserStatusDiv, 'The Great Confuser is still locked.', 'error');
+-  } else if (result.cancelled) {
++  if (result.cancelled) {
+     setStatusText(
+@@ -493,4 +317,3 @@ async function runPersona(personaName, button) {
+   // Swap only the name span's text, not the whole button -- the button
+-  // also holds a .persona-lock-label span that refreshPersonaLockState
+-  // needs to find again once this run finishes.
++  // also holds the persona's icon and run count.
+   const nameSpan = button.querySelector('.persona-name');
+@@ -516,5 +339,4 @@ async function runPersona(personaName, button) {
+   await refreshPersonaStats();
+-  const unlock = await refreshFrankPoints();
+-  refreshPersonaLockState(unlock);
+-  await refreshConfuserStatus(unlock);
++  setAllPersonaButtonsDisabled(false);
++  await refreshConfuserStatus();
+ }
 diff --git a/harness/ui/settings.html b/harness/ui/settings.html
 index 9e54f78..4314aa5 100644
 --- a/harness/ui/settings.html
@@ -342,8 +845,17 @@ index 660ec03..cd45397 100644
 -    setStatusText(saveStatusDiv, 'Chrome profile folder is required.', 'error');
 +    setStatusText(saveStatusDiv, 'Profile folder is required.', 'error');
      return;
+diff --git a/harness/ui/spy.html b/harness/ui/spy.html
+index d7680c1..fe70228 100644
+--- a/harness/ui/spy.html
++++ b/harness/ui/spy.html
+@@ -26,3 +26,3 @@
+       <h2>Catch AI pricers</h2>
+-      <p>Point FrankScan at URLs you suspect are using AI pricing. Earn bonus FrankPoints for every one you catch.</p>
++      <p>Point FrankScan at URLs you suspect are using AI pricing.</p>
+ 
 diff --git a/harness/ui/styles.css b/harness/ui/styles.css
-index 5388c61..16ea817 100644
+index 5388c61..418d530 100644
 --- a/harness/ui/styles.css
 +++ b/harness/ui/styles.css
 @@ -42,2 +42,3 @@
@@ -380,15 +892,139 @@ index 5388c61..16ea817 100644
 +::-webkit-scrollbar-thumb:hover { background-color: var(--neutral-500); }
 +
  a { color: var(--brand-700); }
-@@ -414,3 +440,3 @@ label.field { display: flex; flex-direction: column; gap: 5px; }
+@@ -178,39 +204,2 @@ a:hover { color: var(--brand-950); }
+ 
+-/* FrankPoints' progress bar and current rank, tucked in the hero's
+-   upper-left corner (mirroring the menu button's upper-right spot)
+-   instead of a separate strip below the hero -- the rank name itself
+-   is the link through to the ranks & roster page, so there's no extra
+-   "see more" line competing for space. */
+-.hero-progress {
+-  position: absolute;
+-  top: 18px;
+-  left: 20px;
+-  z-index: 2;
+-  width: 190px;
+-  text-align: left;
+-}
+-.hero-progress .progress-track { height: 5px; background: rgba(255,255,255,0.2); }
+-/* Teal (matching the bar it sits under) and underlined by default,
+-   with a trailing arrow -- both signal "this is a link" up front
+-   rather than only on hover, since it's the only way to reach the
+-   ranks & roster page now that the old "See your ranks" line is gone. */
+-.hero-rank-link {
+-  display: block;
+-  margin-top: 6px;
+-  font-family: var(--font-display);
+-  font-size: 11px;
+-  text-transform: uppercase;
+-  letter-spacing: 0.01em;
+-  color: var(--teal-300);
+-  text-decoration: underline;
+-  text-underline-offset: 2px;
+-}
+-/* A non-breaking space before the arrow, not a plain one -- a plain
+-   space is a line-break opportunity, so a long rank title that just
+-   barely fills the width (e.g. "Someone In The Iron Mask") was
+-   wrapping the arrow onto its own line by itself. */
+-.hero-rank-link::after { content: '\00a0→'; }
+-.hero-rank-link:hover { color: var(--fg-on-brand); }
+-.hero-points-label { display: block; margin-top: 2px; font-size: 10px; color: rgba(255,255,255,0.65); }
+-
+ .badge-row { display: flex; align-items: center; gap: 8px; }
+@@ -378,6 +367,2 @@ main { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column;
+ .card-icon-row + p { text-align: center; }
+-/* Body copy dims while The Great Confuser is locked, same as a
+-   disabled button -- but not the heading or the icon above it, which
+-   stay fully visible either way. */
+-.card-confuser.locked > p { opacity: 0.5; }
+ 
+@@ -414,3 +399,3 @@ label.field { display: flex; flex-direction: column; gap: 5px; }
  label.field span { font-weight: 600; font-size: 11px; color: var(--fg-2); }
 -input[type="text"], textarea {
 +input[type="text"], textarea, select {
    box-sizing: border-box;
-@@ -426,2 +452,3 @@ input[type="text"], textarea {
+@@ -426,2 +411,3 @@ input[type="text"], textarea {
  }
 +#customProfile { margin-top: 14px; }
  .field-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
+@@ -454,19 +440,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
+ 
+-.progress-track {
+-  height: 14px;
+-  background: var(--neutral-200);
+-  border-radius: var(--radius-pill);
+-  overflow: hidden;
+-}
+-.progress-fill {
+-  height: 100%;
+-  width: 0%;
+-  background: repeating-linear-gradient(135deg, var(--teal-500) 0 10px, var(--teal-300) 10px 20px);
+-  background-size: 28px 28px;
+-  border-radius: var(--radius-pill);
+-  transition: width 0.6s ease;
+-}
+-.progress-fill.maxed { background: #1e8e5a; }
+-.progress-fill.rank-up { animation: progress-pop 0.9s ease; }
+-@keyframes progress-pop { 0% { transform: scaleY(1); } 35% { transform: scaleY(1.8); } 100% { transform: scaleY(1); } }
+ .streak-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--fg-2); background: var(--neutral-100); padding: 3px 10px; border-radius: var(--radius-pill); white-space: nowrap; }
+@@ -506,5 +475,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
+ #personaRunStatus:not(:empty) { margin-bottom: 10px; }
+-/* Same reduced look as a locked persona's "🔒 X pts" label. */
+-#confuserLockLabel { font-size: 10px; font-weight: 600; opacity: 0.65; margin-top: 6px; text-align: center; }
+-#confuserLockLabel:empty { display: none; }
+ 
+@@ -532,25 +498,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
+ .persona-icon-tile svg { width: 19px; height: 19px; }
+-/* Locked -- a question mark on a muted tile, plus a small padlock badge,
+-   instead of the persona's real glyph. */
+-.persona-icon-tile.locked {
+-  position: relative;
+-  background: var(--neutral-100);
+-  border: 1px solid var(--border-subtle);
+-  color: var(--neutral-300);
+-}
+-.persona-lock-badge {
+-  position: absolute;
+-  right: -4px;
+-  bottom: -4px;
+-  width: 15px;
+-  height: 15px;
+-  border-radius: 999px;
+-  background: var(--neutral-0);
+-  border: 1px solid var(--border-default);
+-  display: flex;
+-  align-items: center;
+-  justify-content: center;
+-  color: var(--neutral-400);
+-}
+-.persona-lock-badge svg { width: 8px; height: 8px; }
+ /* A persona's own button fills in with one of three colors depending on
+@@ -587,4 +530,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
+ .persona-buttons button.persona-run-3-plus .persona-icon-tile { background: var(--fg-on-accent); color: var(--orange-500); }
+-.persona-lock-label { font-size: 10px; font-weight: 600; opacity: 0.65; }
+-.persona-lock-label:empty { display: none; }
+ .persona-name:empty { display: none; }
+@@ -597,19 +538,2 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
+ 
+-.rank-ladder { display: flex; flex-direction: column; gap: 8px; }
+-.rank-row {
+-  display: flex;
+-  align-items: center;
+-  justify-content: space-between;
+-  gap: 10px;
+-  padding: 10px 14px;
+-  border-radius: var(--radius-md);
+-  border: 1px solid var(--border-subtle);
+-}
+-.rank-row.current { background: var(--accent-500); border-color: transparent; }
+-.rank-row.current .rank-title, .rank-row.current .rank-points, .rank-row.current .rank-status { color: var(--fg-on-accent); }
+-.rank-row.locked .rank-title { opacity: 0.55; }
+-.rank-title { font-family: var(--font-display); font-size: 12px; text-transform: uppercase; letter-spacing: 0.01em; }
+-.rank-points { font-size: 11px; color: var(--fg-2); flex: 1; }
+-.rank-status { font-size: 11px; font-weight: 600; color: var(--fg-2); white-space: nowrap; }
+-
+ #analyzeStatus, #analyzeResults, #trackerAnalyzeStatus, #trackerAnalyzeResults { margin-top: 12px; }
 diff --git a/lib/auto-update.js b/lib/auto-update.js
 index 8995e90..e8ff4c3 100644
 --- a/lib/auto-update.js

@@ -37,6 +37,8 @@ try {
   $env:GIT_CEILING_DIRECTORIES = $work -replace '\\', '/'
   & git -c core.autocrlf=false apply --whitespace=nowarn "$PSScriptRoot\windows.patch"
   Assert-Success 'Applying windows.patch'
+  # The points system, which this port leaves out.
+  Remove-Item harness/frankpoints.js, harness/frank-submit-stats.js, harness/tracker-stats.js
 
   Add-Type -AssemblyName System.Drawing
 

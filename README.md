@@ -32,9 +32,12 @@ To use a different profile, choose it in **Menu > Settings** and click **Save**.
 
 ## Use
 
-- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close that browser completely first. From Firefox, only cookies and site data are copied. Scans earn points.
-- **Put on a persona:** points unlock personas, which browse real sites from your home connection in a separate profile of the same browser.
+- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close that browser completely first. From Firefox, only cookies and site data are copied.
+- **Put on a persona:** browses real sites as someone else, from your home connection and in a separate profile of the same browser.
+- **The Great Confuser:** mixes pages from up to 10 personas into one shuffled run.
 - **Background Mode:** runs personas while you're away from the computer. It's off by default; turn it on in **Menu > Settings**.
+
+Every feature is free from the start: this port removes the original's points and locks. Personas you start yourself are limited to 10 sessions a day.
 
 Scans and personas run in the background without opening browser windows.
 
