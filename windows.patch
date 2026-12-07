@@ -14,17 +14,18 @@ index fc30149..adbfef5 100644
 +    tray.on('click', () => callbacks.onOpenWindow());
      updateTrayMenu(callbacks);
 diff --git a/harness/capture.js b/harness/capture.js
-index d394eec..9cb0a89 100644
+index d394eec..530f639 100644
 --- a/harness/capture.js
 +++ b/harness/capture.js
-@@ -24,4 +24,4 @@
+@@ -24,4 +24,5 @@
  
 -const { chromium } = require('playwright');
 -const { execSync } = require('child_process');
 +const { execSync, execFileSync } = require('child_process');
 +const { FIREFOX, getBrowser, launchBrowser } = require('../lib/browser');
++const { copyProfile } = require('../lib/copy-profile');
  const fs = require('fs');
-@@ -227,4 +227,5 @@ function isChromeRunning() {
+@@ -227,4 +228,5 @@ function isChromeRunning() {
      if (platform === 'win32') {
 -      const output = execSync('tasklist /FI "IMAGENAME eq chrome.exe"', { encoding: 'utf8' });
 -      return output.toLowerCase().includes('chrome.exe');
@@ -32,7 +33,7 @@ index d394eec..9cb0a89 100644
 +      const output = execSync(`tasklist /FI "IMAGENAME eq ${exe}"`, { encoding: 'utf8', windowsHide: true });
 +      return output.toLowerCase().includes(exe);
      }
-@@ -249,5 +250,14 @@ function killProcessesByProfileDir(profileDir) {
+@@ -249,5 +251,14 @@ function killProcessesByProfileDir(profileDir) {
      if (platform === 'win32') {
 -      execSync(`wmic process where "CommandLine like '%${profileDir.replace(/\\/g, '\\\\')}%'" call terminate`, {
 -        stdio: 'ignore',
@@ -50,18 +51,18 @@ index d394eec..9cb0a89 100644
 +        { stdio: 'ignore', windowsHide: true, env: { ...process.env, FRANKOS_KILL_DIR: profileDir } }
 +      );
        return;
-@@ -256,3 +266,3 @@ function killProcessesByProfileDir(profileDir) {
+@@ -256,3 +267,3 @@ function killProcessesByProfileDir(profileDir) {
    } catch (err) {
 -    // pkill/wmic exit non-zero when nothing matched -- not an error,
 +    // pkill/powershell exit non-zero when nothing matched -- not an error,
      // there was just nothing left standing to kill.
-@@ -276,2 +286,5 @@ const CLOSE_TIMEOUT_MS = 20000;
+@@ -276,2 +287,5 @@ const CLOSE_TIMEOUT_MS = 20000;
  
 +// Windows can keep profile files locked for a moment after the browser exits.
 +const RM_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 +
  async function closeWithTimeout(label, profileDir, closeFn, timeoutMs = CLOSE_TIMEOUT_MS) {
-@@ -1426,5 +1439,11 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1426,5 +1440,11 @@ async function runCapture(effectiveConfig, options = {}) {
  
 -  const profileDir = effectiveConfig.chromeProfileDir;
 -  console.log(`\nOpening the operator's real Chrome profile at: ${profileDir}`);
@@ -76,29 +77,29 @@ index d394eec..9cb0a89 100644
 +  console.log(`\nOpening your real ${browser.name} profile at: ${profileDir}`);
 +  console.log(`Make sure ${browser.name} is fully closed before this runs, or the browser may fail to start.`);
  
-@@ -1434,5 +1453,12 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1434,5 +1454,12 @@ async function runCapture(effectiveConfig, options = {}) {
    // back to your real profile, even in theory.
 -  console.log('Copying your Chrome profile to a temporary folder...');
 +  console.log(`Copying your ${browser.name} profile to a temporary folder...`);
    const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-'));
 -  fs.cpSync(profileDir, tempProfileDir, { recursive: true });
 +  try {
-+    fs.cpSync(profileDir, tempProfileDir, { recursive: true });
++    await copyProfile(profileDir, tempProfileDir);
 +  } catch (err) {
 +    // A file locked by another program fails the copy on Windows -- don't
 +    // leave half of a real browser profile behind in the temp folder.
-+    fs.rmSync(tempProfileDir, RM_OPTIONS);
++    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
 +    throw err;
 +  }
  
-@@ -1459,5 +1485,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1459,5 +1486,3 @@ async function runCapture(effectiveConfig, options = {}) {
    try {
 -    realContext = await chromium.launchPersistentContext(tempProfileDir, {
 -      channel: 'chrome',
 -      headless: false,
 +    realContext = await launchBrowser(tempProfileDir, {
        // Without this, Chrome exposes a flag (navigator.webdriver) that
-@@ -1473,6 +1497,6 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1473,6 +1498,6 @@ async function runCapture(effectiveConfig, options = {}) {
    } catch (err) {
 -    console.error('Could not open Chrome with your real profile.');
 -    console.error('This usually means Chrome is still running — close all Chrome windows and try again.');
@@ -106,9 +107,9 @@ index d394eec..9cb0a89 100644
 +    console.error(`This usually means ${browser.name} is still running — close all of its windows and try again.`);
      console.error(err.message);
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
-+    fs.rmSync(tempProfileDir, RM_OPTIONS);
++    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
      // Throw rather than exit the process here — this runs the same way
-@@ -1480,6 +1504,6 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1480,6 +1505,6 @@ async function runCapture(effectiveConfig, options = {}) {
      // and exiting the whole process would take the window down with it.
 -    throw new Error('Could not open Chrome with your real profile — see the log above.');
 +    throw new Error(`Could not open ${browser.name} with your real profile — see the log above.`);
@@ -117,26 +118,26 @@ index d394eec..9cb0a89 100644
 -  console.log('Opening a fresh throwaway Chrome window with no cookies or history...');
 +  console.log(`Opening a fresh throwaway ${browser.name} window with no cookies or history...`);
    // launchPersistentContext against a brand-new, empty temp dir (thrown
-@@ -1495,5 +1519,3 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1495,5 +1520,3 @@ async function runCapture(effectiveConfig, options = {}) {
    const freshProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-fresh-'));
 -  const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
 -    channel: 'chrome',
 -    headless: false,
 +  const freshContext = await launchBrowser(freshProfileDir, {
      args: ['--disable-blink-features=AutomationControlled'],
-@@ -1677,4 +1699,4 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1677,4 +1700,4 @@ async function runCapture(effectiveConfig, options = {}) {
      await closeWithTimeout('Fresh Chrome', freshProfileDir, () => freshContext.close());
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 -    fs.rmSync(freshProfileDir, { recursive: true, force: true });
-+    fs.rmSync(tempProfileDir, RM_OPTIONS);
-+    fs.rmSync(freshProfileDir, RM_OPTIONS);
++    await fs.promises.rm(tempProfileDir, RM_OPTIONS);
++    await fs.promises.rm(freshProfileDir, RM_OPTIONS);
      if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
-@@ -1724,3 +1746,3 @@ async function main() {
+@@ -1724,3 +1747,3 @@ async function main() {
    if (isChromeRunning()) {
 -    console.error('Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and run again.');
 +    console.error(`${getBrowser().name} is running. Quit it completely, including its system tray icon, and run again.`);
      process.exit(1);
-@@ -1740,2 +1762,3 @@ module.exports = {
+@@ -1740,2 +1763,3 @@ module.exports = {
    isChromeRunning,
 +  killProcessesByProfileDir,
    saveLocalProfileConfig,
@@ -471,6 +472,35 @@ index 0000000..aac784a
 +}
 +
 +module.exports = { CHROME, EDGE, FIREFOX, installedBrowsers, getBrowser, launchBrowser, launchPersona, firefoxDevice };
+diff --git b/lib/copy-profile.js b/lib/copy-profile.js
+new file mode 100644
+index 0000000..f6b9bc6
+--- /dev/null
++++ b/lib/copy-profile.js
+@@ -0,0 +1,23 @@
++// Copies a browser profile without freezing the window, leaving out
++// websites' offline files and caches. Those can run to many gigabytes, and
++// prices depend on cookies and site data, which are kept.
++const fs = require('fs');
++const path = require('path');
++
++const SKIPPED = [
++  // Firefox, inside the profile folder
++  /^storage\/default\/[^/]+\/(cache|fs)$/,
++  // Chrome and Edge, inside each profile of the data folder
++  /^[^/]+\/(Cache|Code Cache|GPUCache|File System|Service Worker\/CacheStorage)$/,
++];
++
++function isSkipped(relativePath) {
++  const normalized = relativePath.split(path.sep).join('/');
++  return SKIPPED.some((pattern) => pattern.test(normalized));
++}
++
++function copyProfile(from, to) {
++  return fs.promises.cp(from, to, { recursive: true, filter: (source) => !isSkipped(path.relative(from, source)) });
++}
++
++module.exports = { copyProfile };
 diff --git b/lib/find-profiles.js b/lib/find-profiles.js
 new file mode 100644
 index 0000000..cd6ca68
@@ -676,6 +706,36 @@ index d6ce58c..3ab9472 100644
 +  // Windows text fields handle copy/paste without one.
 +  Menu.setApplicationMenu(null);
    // No-ops entirely when running unpackaged (`npm start` from a git
+diff --git b/test/copy-profile.test.js b/test/copy-profile.test.js
+new file mode 100644
+index 0000000..02eadb3
+--- /dev/null
++++ b/test/copy-profile.test.js
+@@ -0,0 +1,24 @@
++// Run with: node --test
++const test = require('node:test');
++const assert = require('node:assert');
++const fs = require('node:fs');
++const os = require('node:os');
++const path = require('node:path');
++const { copyProfile } = require('../lib/copy-profile');
++
++test('keeps cookies and site data, skips offline files and caches', async () => {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-test-'));
++  const kept = ['cookies.sqlite', 'storage/default/site/ls/data.sqlite', 'storage/default/site/idb/1.sqlite', 'Default/Network/Cookies', 'Default/Local Storage/a'];
++  const skipped = ['storage/default/site/cache/a', 'storage/default/site/fs/a', 'Default/Cache/Cache_Data/a', 'Default/Service Worker/CacheStorage/a'];
++  try {
++    for (const file of [...kept, ...skipped]) {
++      fs.mkdirSync(path.dirname(path.join(dir, 'from', file)), { recursive: true });
++      fs.writeFileSync(path.join(dir, 'from', file), 'x');
++    }
++    await copyProfile(path.join(dir, 'from'), path.join(dir, 'to'));
++    for (const file of kept) assert.ok(fs.existsSync(path.join(dir, 'to', file)), file);
++    for (const file of skipped) assert.ok(!fs.existsSync(path.join(dir, 'to', file)), file);
++  } finally {
++    fs.rmSync(dir, { recursive: true, force: true });
++  }
++});
 diff --git b/test/find-profiles.test.js b/test/find-profiles.test.js
 new file mode 100644
 index 0000000..c14a97c
