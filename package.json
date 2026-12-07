@@ -1,6 +1,6 @@
 {
   "name": "frankos",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "FrankOS for Windows (unofficial)",
   "author": "silicateee",
@@ -41,8 +41,7 @@
     "publish": {
       "provider": "github",
       "owner": "silicateee",
-      "repo": "frankos-releases",
-      "releaseType": "release"
+      "repo": "frankos-releases"
     },
     "copyright": "Windows version by silicateee. FrankOS belongs to its original author.",
     "asar": false

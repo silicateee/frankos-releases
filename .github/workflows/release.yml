@@ -1,4 +1,4 @@
-# Pushing a version tag (v0.4.0) builds FrankOS-Setup.exe and publishes it.
+# Pushing a version tag (v0.4.1) builds FrankOS-Setup.exe and publishes it.
 name: Release
 on:
   push:
@@ -14,6 +14,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npx electron-builder --win --x64 --publish always
+      - run: npm run dist
+      # One step, because electron-builder can create the same release twice.
+      - run: gh release create $env:GITHUB_REF_NAME dist/FrankOS-Setup.exe dist/FrankOS-Setup.exe.blockmap dist/latest.yml --verify-tag --title "FrankOS for Windows $env:GITHUB_REF_NAME" --notes "Download **FrankOS-Setup.exe** below and run it. This is an unofficial Windows version of FrankOS."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
