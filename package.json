@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
-    "playwright": "1.62.1"
+    "playwright": "1.62.1",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "electron": "32.3.3",
@@ -20,9 +21,23 @@
   "build": {
     "appId": "com.frankos.app",
     "productName": "FrankOS",
-    "files": ["main.js", "engine", "harness", "lib"],
-    "win": { "target": "nsis" },
-    "nsis": { "artifactName": "FrankOS-Setup-${version}.${ext}" },
-    "publish": { "provider": "github", "owner": "kyleoparr-cell", "repo": "frankos-releases" }
+    "files": [
+      "main.js",
+      "engine",
+      "harness",
+      "lib",
+      "!node_modules/sql.js/dist/{*debug*,*asm-memory*,sql-asm*,*browser*,*inline*,*.zip,worker*}"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "artifactName": "FrankOS-Setup-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "kyleoparr-cell",
+      "repo": "frankos-releases"
+    }
   }
 }

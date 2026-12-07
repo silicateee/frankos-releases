@@ -7,7 +7,7 @@ FrankOS is made by its [original author](https://github.com/kyleoparr-cell), who
 ## What you need
 
 - 64-bit Windows 10 or 11
-- Google Chrome (recommended). Without it, FrankOS uses Microsoft Edge, but sites can then tell that the browser is Edge even though the personas claim to be Chrome.
+- Firefox, Google Chrome or Microsoft Edge. In Edge, sites can tell the browser is Edge even though the personas claim to be Chrome.
 
 ## Install
 
@@ -26,34 +26,27 @@ This repo holds the Windows changes, not FrankOS itself. The build script downlo
 
 ## Set up
 
-1. In Chrome, open `chrome://version` (in Edge, `edge://version`) and find **Profile Path**. It looks like this:
+There's nothing to fill in. On first start, FrankOS picks your most used browser profile by counting page visits from the last 30 days. If you recently cleared your history, it picks your default browser's current profile. The count stays on your PC.
 
-   ```
-   C:\Users\you\AppData\Local\Google\Chrome\User Data\Default
-   ```
-
-2. In FrankOS, put everything before the last folder in **Chrome profile folder**:
-
-   ```
-   C:\Users\you\AppData\Local\Google\Chrome\User Data
-   ```
-
-3. Put the last folder name, usually `Default`, in **Which profile inside it?** and click **Save**.
+To use a different profile, choose it in **Menu > Settings** and click **Save**. Choose **Other** to enter a location by hand.
 
 ## Use
 
-- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close Chrome (or Edge) completely first. Scans earn points.
-- **Put on a persona:** points unlock personas, which browse real sites from your home connection in a separate browser profile.
+- **Scan your baseline:** compares prices in a copy of your browser profile with a fresh browser. Close that browser completely first. Scans earn points.
+- **Put on a persona:** points unlock personas, which browse real sites from your home connection in a separate profile of the same browser.
 - **Background Mode:** runs personas while you're away from the computer. It's off by default; turn it on in **Menu > Settings**.
 
-Closing the window leaves FrankOS running in the system tray. To quit, right-click the tray icon and choose **Quit FrankOS**.
+Scans and personas run in the background without opening browser windows.
+
+Closing FrankOS leaves it running in the system tray. To quit, right-click the tray icon and choose **Quit FrankOS**.
 
 ## Problems
 
 | Problem | Fix |
 | --- | --- |
-| "Chrome is running" or "Edge is running" | Quit the browser from the system tray. If it's still running, end it in Task Manager. |
+| "Firefox is running" (or Chrome, or Edge) | Quit the browser from the system tray. If it's still running, end it in Task Manager. |
 | Scans look signed out | Chrome and Edge protect saved logins, so the copied profile may not be signed in. |
+| A scan finds few prices | Some stores block automated browsers. Windowless Chrome and Edge are the easiest to spot, so try a Firefox profile. |
 | "No official Windows release" when checking for updates | Expected. Updates come from the original repo, which only has Mac builds so far. If a newer Windows build appears there, FrankOS downloads it and replaces this port. |
 
 ## Uninstall

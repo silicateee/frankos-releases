@@ -14,16 +14,17 @@ index fc30149..adbfef5 100644
 +    tray.on('click', () => callbacks.onOpenWindow());
      updateTrayMenu(callbacks);
 diff --git a/harness/capture.js b/harness/capture.js
-index d394eec..8b3c7da 100644
+index d394eec..9cb0a89 100644
 --- a/harness/capture.js
 +++ b/harness/capture.js
-@@ -25,3 +25,4 @@
- const { chromium } = require('playwright');
+@@ -24,4 +24,4 @@
+ 
+-const { chromium } = require('playwright');
 -const { execSync } = require('child_process');
 +const { execSync, execFileSync } = require('child_process');
-+const { getBrowser } = require('../lib/browser');
++const { FIREFOX, getBrowser, launchBrowser } = require('../lib/browser');
  const fs = require('fs');
-@@ -227,4 +228,5 @@ function isChromeRunning() {
+@@ -227,4 +227,5 @@ function isChromeRunning() {
      if (platform === 'win32') {
 -      const output = execSync('tasklist /FI "IMAGENAME eq chrome.exe"', { encoding: 'utf8' });
 -      return output.toLowerCase().includes('chrome.exe');
@@ -31,7 +32,7 @@ index d394eec..8b3c7da 100644
 +      const output = execSync(`tasklist /FI "IMAGENAME eq ${exe}"`, { encoding: 'utf8', windowsHide: true });
 +      return output.toLowerCase().includes(exe);
      }
-@@ -249,5 +251,14 @@ function killProcessesByProfileDir(profileDir) {
+@@ -249,5 +250,14 @@ function killProcessesByProfileDir(profileDir) {
      if (platform === 'win32') {
 -      execSync(`wmic process where "CommandLine like '%${profileDir.replace(/\\/g, '\\\\')}%'" call terminate`, {
 -        stdio: 'ignore',
@@ -49,18 +50,36 @@ index d394eec..8b3c7da 100644
 +        { stdio: 'ignore', windowsHide: true, env: { ...process.env, FRANKOS_KILL_DIR: profileDir } }
 +      );
        return;
-@@ -256,3 +267,3 @@ function killProcessesByProfileDir(profileDir) {
+@@ -256,3 +266,3 @@ function killProcessesByProfileDir(profileDir) {
    } catch (err) {
 -    // pkill/wmic exit non-zero when nothing matched -- not an error,
 +    // pkill/powershell exit non-zero when nothing matched -- not an error,
      // there was just nothing left standing to kill.
-@@ -276,2 +287,5 @@ const CLOSE_TIMEOUT_MS = 20000;
+@@ -276,2 +286,5 @@ const CLOSE_TIMEOUT_MS = 20000;
  
 +// Windows can keep profile files locked for a moment after the browser exits.
 +const RM_OPTIONS = { recursive: true, force: true, maxRetries: 10, retryDelay: 200 };
 +
  async function closeWithTimeout(label, profileDir, closeFn, timeoutMs = CLOSE_TIMEOUT_MS) {
-@@ -1436,3 +1450,10 @@ async function runCapture(effectiveConfig, options = {}) {
+@@ -1426,5 +1439,11 @@ async function runCapture(effectiveConfig, options = {}) {
+ 
+-  const profileDir = effectiveConfig.chromeProfileDir;
+-  console.log(`\nOpening the operator's real Chrome profile at: ${profileDir}`);
+-  console.log('Make sure Chrome is fully closed before this runs, or the browser may fail to start.');
++  // Chrome and Edge need the whole data folder, with the profile picked by a
++  // launch flag. A Firefox profile is a folder that stands on its own.
++  const browser = getBrowser();
++  const profileDir =
++    browser === FIREFOX
++      ? path.join(effectiveConfig.chromeProfileDir, effectiveConfig.chromeProfileDirectoryName)
++      : effectiveConfig.chromeProfileDir;
++  console.log(`\nOpening your real ${browser.name} profile at: ${profileDir}`);
++  console.log(`Make sure ${browser.name} is fully closed before this runs, or the browser may fail to start.`);
+ 
+@@ -1434,5 +1453,12 @@ async function runCapture(effectiveConfig, options = {}) {
+   // back to your real profile, even in theory.
+-  console.log('Copying your Chrome profile to a temporary folder...');
++  console.log(`Copying your ${browser.name} profile to a temporary folder...`);
    const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-'));
 -  fs.cpSync(profileDir, tempProfileDir, { recursive: true });
 +  try {
@@ -72,82 +91,237 @@ index d394eec..8b3c7da 100644
 +    throw err;
 +  }
  
-@@ -1460,3 +1481,3 @@ async function runCapture(effectiveConfig, options = {}) {
-     realContext = await chromium.launchPersistentContext(tempProfileDir, {
+@@ -1459,5 +1485,3 @@ async function runCapture(effectiveConfig, options = {}) {
+   try {
+-    realContext = await chromium.launchPersistentContext(tempProfileDir, {
 -      channel: 'chrome',
-+      channel: getBrowser().channel,
-       headless: false,
-@@ -1476,3 +1497,3 @@ async function runCapture(effectiveConfig, options = {}) {
+-      headless: false,
++    realContext = await launchBrowser(tempProfileDir, {
+       // Without this, Chrome exposes a flag (navigator.webdriver) that
+@@ -1473,6 +1497,6 @@ async function runCapture(effectiveConfig, options = {}) {
+   } catch (err) {
+-    console.error('Could not open Chrome with your real profile.');
+-    console.error('This usually means Chrome is still running — close all Chrome windows and try again.');
++    console.error(`Could not open ${browser.name} with your real profile.`);
++    console.error(`This usually means ${browser.name} is still running — close all of its windows and try again.`);
      console.error(err.message);
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 +    fs.rmSync(tempProfileDir, RM_OPTIONS);
      // Throw rather than exit the process here — this runs the same way
-@@ -1496,3 +1517,3 @@ async function runCapture(effectiveConfig, options = {}) {
-   const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
+@@ -1480,6 +1504,6 @@ async function runCapture(effectiveConfig, options = {}) {
+     // and exiting the whole process would take the window down with it.
+-    throw new Error('Could not open Chrome with your real profile — see the log above.');
++    throw new Error(`Could not open ${browser.name} with your real profile — see the log above.`);
+   }
+ 
+-  console.log('Opening a fresh throwaway Chrome window with no cookies or history...');
++  console.log(`Opening a fresh throwaway ${browser.name} window with no cookies or history...`);
+   // launchPersistentContext against a brand-new, empty temp dir (thrown
+@@ -1495,5 +1519,3 @@ async function runCapture(effectiveConfig, options = {}) {
+   const freshProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-harness-fresh-'));
+-  const freshContext = await chromium.launchPersistentContext(freshProfileDir, {
 -    channel: 'chrome',
-+    channel: getBrowser().channel,
-     headless: false,
-@@ -1677,4 +1698,4 @@ async function runCapture(effectiveConfig, options = {}) {
+-    headless: false,
++  const freshContext = await launchBrowser(freshProfileDir, {
+     args: ['--disable-blink-features=AutomationControlled'],
+@@ -1677,4 +1699,4 @@ async function runCapture(effectiveConfig, options = {}) {
      await closeWithTimeout('Fresh Chrome', freshProfileDir, () => freshContext.close());
 -    fs.rmSync(tempProfileDir, { recursive: true, force: true });
 -    fs.rmSync(freshProfileDir, { recursive: true, force: true });
 +    fs.rmSync(tempProfileDir, RM_OPTIONS);
 +    fs.rmSync(freshProfileDir, RM_OPTIONS);
      if (scratchDir) fs.rmSync(scratchDir, { recursive: true, force: true });
-@@ -1724,3 +1745,3 @@ async function main() {
+@@ -1724,3 +1746,3 @@ async function main() {
    if (isChromeRunning()) {
 -    console.error('Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and run again.');
 +    console.error(`${getBrowser().name} is running. Quit it completely, including its system tray icon, and run again.`);
      process.exit(1);
-@@ -1740,2 +1761,3 @@ module.exports = {
+@@ -1740,2 +1762,3 @@ module.exports = {
    isChromeRunning,
 +  killProcessesByProfileDir,
    saveLocalProfileConfig,
 diff --git a/harness/ui/about.html b/harness/ui/about.html
-index b547409..e2a237d 100644
+index b547409..11f2b0f 100644
 --- a/harness/ui/about.html
 +++ b/harness/ui/about.html
+@@ -51,3 +51,3 @@
+       <h2>What FrankOS does</h2>
+-      <p>FrankOS runs a growing cast of personas in your Chrome browser — a rancher, a jetsetter, a carnivore, a vegan, and more. Each with its own emulated device. Each building up its own real browsing history. None of them touch your real account.</p>
++      <p>FrankOS runs a growing cast of personas in your browser — a rancher, a jetsetter, a carnivore, a vegan, and more. Each with its own emulated device. Each building up its own real browsing history. None of them touch your real account.</p>
+ 
 @@ -198,3 +198,3 @@
        <p>The Great Confuser runs every persona at once. The more you run it, the more your data becomes more confusing, and much less valuable to the brokers profiting off your profiles.</p>
 -      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small menu bar icon to show it's working.</p>
 +      <p>Want to stick it to surveillance pricers without thinking too much about it? Run background mode. It autoruns personas whenever your computer's been idle for a bit, with just a small system tray icon to show it's working.</p>
        <p>FrankOS is free. If it's doing its job, <a href="https://buymeacoffee.com/frankos" target="_blank" rel="noopener">you can support FrankOS here</a>.</p>
 diff --git a/harness/ui/main.js b/harness/ui/main.js
-index 1a7a3dd..850c0f4 100644
+index 1a7a3dd..21245bc 100644
 --- a/harness/ui/main.js
 +++ b/harness/ui/main.js
-@@ -54,2 +54,3 @@ const { recordFrankSubmission } = require('../frank-submit-stats');
+@@ -54,2 +54,4 @@ const { recordFrankSubmission } = require('../frank-submit-stats');
  const { getUnlockStatus, POINTS_PER_FRANK_SUBMISSION } = require('../frankpoints');
 +const { getBrowser } = require('../../lib/browser');
++const { findProfiles } = require('../../lib/find-profiles');
  const { openPersonaContext, visitOneSite } = require('../../lib/persona-runtime');
-@@ -293,2 +294,5 @@ function createWindow() {
+@@ -289,2 +291,14 @@ function confuserStatus() {
+ 
++// First start: use the most used browser profile. If none can be found, the
++// window opens on Settings instead.
++async function autoSetup() {
++  if (!needsSetup()) return;
++  try {
++    const [profile] = await findProfiles();
++    if (profile) saveLocalProfileConfig(profile.dir, profile.folder);
++  } catch (err) {
++    console.error('Could not find a browser profile:', err.message);
++  }
++}
++
+ function createWindow() {
+@@ -293,2 +307,5 @@ function createWindow() {
      height: 820,
 +    // styles.css draws the title bar (body::before); keep color and height in step.
 +    titleBarStyle: 'hidden',
 +    titleBarOverlay: { color: '#002d5d', symbolColor: '#ffffff', height: 36 },
      webPreferences: {
-@@ -408,3 +412,4 @@ function registerIpcHandlers() {
+@@ -393,2 +410,4 @@ function registerIpcHandlers() {
+ 
++  ipcMain.handle('setup:find-profiles', () => findProfiles());
++
+   ipcMain.handle('setup:save', (event, values) => {
+@@ -396,3 +415,3 @@ function registerIpcHandlers() {
+     if (!chromeProfileDir) {
+-      return { ok: false, error: 'Chrome profile folder is required.' };
++      return { ok: false, error: 'Profile folder is required.' };
+     }
+@@ -408,3 +427,4 @@ function registerIpcHandlers() {
      if (isChromeRunning()) {
 -      return 'Chrome is running. Quit it completely (Cmd+Q on Mac, not just closing the window) and try again.';
 +      const { name } = getBrowser();
 +      return `${name} is running. Quit it completely (check the system tray, and Task Manager if it keeps running in the background) and try again.`;
      }
+@@ -412,3 +432,3 @@ function registerIpcHandlers() {
+     if (!freshConfig.chromeProfileDir || freshConfig.chromeProfileDir === 'REPLACE_ME') {
+-      return 'Chrome profile folder isn\'t set up yet — use the Edit link to set it up first.';
++      return 'No browser profile is set up yet — choose one in Menu > Settings first.';
+     }
+@@ -930,2 +950,2 @@ function registerIpcHandlers() {
+ 
+-module.exports = { showWindow, showAboutPage, registerIpcHandlers };
++module.exports = { autoSetup, showWindow, showAboutPage, registerIpcHandlers };
+diff --git a/harness/ui/preload.js b/harness/ui/preload.js
+index 11d9b2e..835a042 100644
+--- a/harness/ui/preload.js
++++ b/harness/ui/preload.js
+@@ -63,2 +63,3 @@ contextBridge.exposeInMainWorld('setupAPI', {
+   getDefaults: () => ipcRenderer.invoke('harness:get-defaults'),
++  findProfiles: () => ipcRenderer.invoke('setup:find-profiles'),
+   save: (values) => ipcRenderer.invoke('setup:save', values),
+diff --git a/harness/ui/privacy.html b/harness/ui/privacy.html
+index 9c6485b..4f961dc 100644
+--- a/harness/ui/privacy.html
++++ b/harness/ui/privacy.html
+@@ -41,3 +41,3 @@
+       <h2>What FrankOS will never do</h2>
+-      <p>Touch your real browser profile, cookies, or logged-in sessions — the one feature that reads your real Chrome profile (the baseline scan) is strictly read-only and never writes to it. Create an account or sign you up for anything. Submit a form on your behalf. Click an ad, affiliate link, or sponsored result. Add anything to a cart or start a checkout. Route your traffic through a proxy or VPN — home IP only, always. These aren't settings that can be turned on; they're not built into the app at all.</p>
++      <p>Touch your real browser profile, cookies, or logged-in sessions — the one feature that reads your real browser profile (the baseline scan) is strictly read-only and never writes to it. To pick your most used profile, FrankOS also counts recent visits in your browser history; that count stays on your machine. Create an account or sign you up for anything. Submit a form on your behalf. Click an ad, affiliate link, or sponsored result. Add anything to a cart or start a checkout. Route your traffic through a proxy or VPN — home IP only, always. These aren't settings that can be turned on; they're not built into the app at all.</p>
+     </div>
+diff --git a/harness/ui/renderer.js b/harness/ui/renderer.js
+index 3e929a3..996113d 100644
+--- a/harness/ui/renderer.js
++++ b/harness/ui/renderer.js
+@@ -419,3 +419,3 @@ confuserButton.addEventListener('click', async () => {
+ 
+-  const confirmed = confirm('Run The Great Confuser now?\n\nThis opens real browser windows and runs every unlocked persona, in a shuffled order, one after another.');
++  const confirmed = confirm('Run The Great Confuser now?\n\nThis runs every unlocked persona, in a shuffled order, one after another.');
+   if (!confirmed) return;
 diff --git a/harness/ui/settings.html b/harness/ui/settings.html
-index 9e54f78..d0fcd28 100644
+index 9e54f78..4314aa5 100644
 --- a/harness/ui/settings.html
 +++ b/harness/ui/settings.html
-@@ -16,3 +16,3 @@
-       <p>FrankOS reads your real Chrome profile to measure your baseline prices. Tell it where that profile lives — this only needs to be done once.</p>
+@@ -14,15 +14,22 @@
+     <div class="card">
+-      <h2>Set up your Chrome profile</h2>
+-      <p>FrankOS reads your real Chrome profile to measure your baseline prices. Tell it where that profile lives — this only needs to be done once.</p>
 -      <p class="setup-tip">Not sure what to put here? Open Chrome, go to <code>chrome://version</code>, and find <strong>Profile Path</strong> — it'll look something like <code>/Users/you/Library/Application Support/Google/Chrome/Default</code>. Everything up to the last folder goes in "Chrome profile folder" below; that last folder name (usually "Default") goes in "Which profile inside it?".</p>
-+      <p class="setup-tip">Not sure what to put here? Open Chrome, go to <code>chrome://version</code>, and find <strong>Profile Path</strong> — it'll look something like <code>C:\Users\you\AppData\Local\Google\Chrome\User Data\Default</code>. Everything up to the last folder goes in "Chrome profile folder" below; that last folder name (usually "Default") goes in "Which profile inside it?". No Chrome on this PC? FrankOS uses Microsoft Edge instead: find the same line at <code>edge://version</code>.</p>
++      <h2>Your browser profile</h2>
++      <p>FrankOS compares prices using a copy of this profile, and runs personas in the same browser. Your most used profile is picked for you.</p>
  
-@@ -21,3 +21,3 @@
-           <span>Chrome profile folder</span>
+-      <div class="field-row">
+-        <label class="field" for="profileDir">
+-          <span>Chrome profile folder</span>
 -          <input type="text" id="profileDir" placeholder="/Users/you/Library/Application Support/Google/Chrome">
-+          <input type="text" id="profileDir" placeholder="C:\Users\you\AppData\Local\Google\Chrome\User Data">
-         </label>
+-        </label>
+-        <label class="field" for="profileDirName">
+-          <span>Which profile inside it?</span>
+-          <input type="text" id="profileDirName" placeholder="Default">
+-        </label>
++      <label class="field" for="profileSelect">
++        <span>Browser profile</span>
++        <select id="profileSelect" disabled><option>Looking for browsers…</option></select>
++      </label>
++
++      <div id="customProfile" hidden>
++        <p class="setup-tip">In Chrome or Edge, open <code>chrome://version</code> or <code>edge://version</code> and find <strong>Profile Path</strong>. In Firefox, open <code>about:profiles</code> and find <strong>Root Directory</strong>. The last folder in that path goes in "Profile name", and everything before it goes in "Profile folder".</p>
++        <div class="field-row">
++          <label class="field" for="profileDir">
++            <span>Profile folder</span>
++            <input type="text" id="profileDir" placeholder="C:\Users\you\AppData\Local\Google\Chrome\User Data">
++          </label>
++          <label class="field" for="profileDirName">
++            <span>Profile name</span>
++            <input type="text" id="profileDirName" placeholder="Default">
++          </label>
++        </div>
+       </div>
+diff --git a/harness/ui/settings.js b/harness/ui/settings.js
+index 660ec03..cd45397 100644
+--- a/harness/ui/settings.js
++++ b/harness/ui/settings.js
+@@ -5,2 +5,4 @@ const profileDirInput = document.getElementById('profileDir');
+ const profileDirNameInput = document.getElementById('profileDirName');
++const profileSelect = document.getElementById('profileSelect');
++const customProfileDiv = document.getElementById('customProfile');
+ const saveButton = document.getElementById('saveButton');
+@@ -16,6 +18,29 @@ function setStatusText(div, text, kind) {
+ 
+-window.setupAPI.getDefaults().then((defaults) => {
++// Picking a profile fills in the two text fields, which are what gets saved.
++// "Other" shows them for typing a location by hand.
++async function showProfiles() {
++  const defaults = await window.setupAPI.getDefaults();
+   profileDirInput.value = defaults.chromeProfileDir;
+   profileDirNameInput.value = defaults.chromeProfileDirectoryName;
+-});
++
++  const profiles = await window.setupAPI.findProfiles().catch(() => []);
++  const options = profiles.map((profile, i) => new Option(i === 0 ? `${profile.label} (most used)` : profile.label, i));
++  profileSelect.replaceChildren(...options, new Option('Other…', 'other'));
++
++  const saved = profiles.findIndex((p) => p.dir === defaults.chromeProfileDir && p.folder === defaults.chromeProfileDirectoryName);
++  const firstChoice = defaults.chromeProfileDir || profiles.length === 0 ? 'other' : 0;
++  profileSelect.value = saved === -1 ? firstChoice : saved;
++  profileSelect.disabled = false;
++
++  const applyChoice = () => {
++    const profile = profiles[profileSelect.value];
++    customProfileDiv.hidden = !!profile;
++    if (!profile) return;
++    profileDirInput.value = profile.dir;
++    profileDirNameInput.value = profile.folder;
++  };
++  profileSelect.addEventListener('change', applyChoice);
++  applyChoice();
++}
++showProfiles();
+ 
+@@ -27,3 +52,3 @@ saveButton.addEventListener('click', async () => {
+   if (!chromeProfileDir) {
+-    setStatusText(saveStatusDiv, 'Chrome profile folder is required.', 'error');
++    setStatusText(saveStatusDiv, 'Profile folder is required.', 'error');
+     return;
 diff --git a/harness/ui/styles.css b/harness/ui/styles.css
-index 5388c61..3d98859 100644
+index 5388c61..16ea817 100644
 --- a/harness/ui/styles.css
 +++ b/harness/ui/styles.css
 @@ -42,2 +42,3 @@
@@ -184,6 +358,15 @@ index 5388c61..3d98859 100644
 +::-webkit-scrollbar-thumb:hover { background-color: var(--neutral-500); }
 +
  a { color: var(--brand-700); }
+@@ -414,3 +440,3 @@ label.field { display: flex; flex-direction: column; gap: 5px; }
+ label.field span { font-weight: 600; font-size: 11px; color: var(--fg-2); }
+-input[type="text"], textarea {
++input[type="text"], textarea, select {
+   box-sizing: border-box;
+@@ -426,2 +452,3 @@ input[type="text"], textarea {
+ }
++#customProfile { margin-top: 14px; }
+ .field-row { display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
 diff --git a/lib/auto-update.js b/lib/auto-update.js
 index 8995e90..e8ff4c3 100644
 --- a/lib/auto-update.js
@@ -210,55 +393,254 @@ index 8995e90..e8ff4c3 100644
      }
 diff --git b/lib/browser.js b/lib/browser.js
 new file mode 100644
-index 0000000..f00c275
+index 0000000..aac784a
 --- /dev/null
 +++ b/lib/browser.js
-@@ -0,0 +1,19 @@
-+// Picks the installed browser to drive: Google Chrome, or Microsoft Edge on
-+// a Windows machine without Chrome (same engine, same profile layout).
+@@ -0,0 +1,74 @@
++// Which browser FrankOS drives: the one the saved profile belongs to, or
++// the first one installed when nothing is saved yet.
 +const fs = require('fs');
 +const path = require('path');
++const playwright = require('playwright');
++const { userDataPath } = require('./app-paths');
 +
-+const CHROME = { channel: 'chrome', name: 'Chrome', exe: 'chrome.exe' };
-+const EDGE = { channel: 'msedge', name: 'Edge', exe: 'msedge.exe' };
++const CHROME = { channel: 'chrome', name: 'Chrome', exe: 'chrome.exe', folder: ['Google', 'Chrome', 'Application'] };
++const EDGE = { channel: 'msedge', name: 'Edge', exe: 'msedge.exe', folder: ['Microsoft', 'Edge', 'Application'] };
++const FIREFOX = { channel: 'moz-firefox', name: 'Firefox', exe: 'firefox.exe', folder: ['Mozilla Firefox'] };
 +
-+// Checked on every call so installing Chrome takes effect without a restart.
-+function getBrowser() {
-+  if (process.platform !== 'win32') return CHROME;
-+  // The same places Playwright's own channel lookup checks.
-+  const roots = [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']].filter(Boolean);
-+  const installed = (...parts) => roots.some((root) => fs.existsSync(path.join(root, ...parts)));
-+  if (installed('Google', 'Chrome', 'Application', 'chrome.exe')) return CHROME;
-+  return installed('Microsoft', 'Edge', 'Application', 'msedge.exe') ? EDGE : CHROME;
++// The same places Playwright's own channel lookup checks.
++function findInstallDir(browser) {
++  return [process.env.LOCALAPPDATA, process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']]
++    .filter(Boolean)
++    .map((root) => path.join(root, ...browser.folder))
++    .find((dir) => fs.existsSync(path.join(dir, browser.exe)));
 +}
 +
-+module.exports = { getBrowser };
++function installedBrowsers() {
++  return [CHROME, EDGE, FIREFOX].filter(findInstallDir);
++}
++
++function savedProfileDir() {
++  const file = userDataPath('harness', 'config.local.js');
++  delete require.cache[file];
++  return fs.existsSync(file) ? String(require(file).chromeProfileDir || '') : '';
++}
++
++// Read on every call, so a change in Settings takes effect without a restart.
++function getBrowser() {
++  const saved = savedProfileDir();
++  if (/firefox/i.test(saved)) return FIREFOX;
++  const installed = installedBrowsers();
++  if (/[\\/]Edge[\\/]/i.test(saved) && installed.includes(EDGE)) return EDGE;
++  // Never open Chrome or Edge profile data with Firefox.
++  return (saved ? installed.filter((browser) => browser !== FIREFOX) : installed)[0] || CHROME;
++}
++
++// Runs without a window. args are Chromium command-line flags, so Firefox
++// doesn't get them.
++function launchBrowser(profileDir, { args, ...options }, browser = getBrowser()) {
++  const isFirefox = browser === FIREFOX;
++  return playwright[isFirefox ? 'firefox' : 'chromium'].launchPersistentContext(profileDir, {
++    channel: browser.channel,
++    headless: true,
++    ...options,
++    ...(args && !isFirefox ? { args } : {}),
++  });
++}
++
++// Personas are defined as Chrome devices. In Firefox each one becomes
++// Firefox on the same kind of device, so the user agent matches the engine.
++function firefoxDevice({ userAgent, isMobile, defaultBrowserType, ...device }, version) {
++  const android = /Android ([\d.]+)/.exec(userAgent);
++  if (!android && !/Macintosh/.test(userAgent)) return device;
++  const system = android ? `Android ${android[1]}; ${/Mobile/.test(userAgent) ? 'Mobile' : 'Tablet'}` : 'Macintosh; Intel Mac OS X 10.15';
++  const gecko = android ? version : '20100101';
++  return { ...device, userAgent: `Mozilla/5.0 (${system}; rv:${version}) Gecko/${gecko} Firefox/${version}` };
++}
++
++function firefoxVersion() {
++  const ini = fs.readFileSync(path.join(findInstallDir(FIREFOX) || '', 'application.ini'), 'utf8');
++  return `${/^Version=(\d+)/m.exec(ini)[1]}.0`;
++}
++
++function launchPersona(profileDir, device) {
++  const browser = getBrowser();
++  // Browsers can't share a profile folder. Chrome keeps the original one.
++  const dir = browser === CHROME ? profileDir : `${profileDir}-${browser.name.toLowerCase()}`;
++  return launchBrowser(dir, browser === FIREFOX ? firefoxDevice(device, firefoxVersion()) : device, browser);
++}
++
++module.exports = { CHROME, EDGE, FIREFOX, installedBrowsers, getBrowser, launchBrowser, launchPersona, firefoxDevice };
+diff --git b/lib/find-profiles.js b/lib/find-profiles.js
+new file mode 100644
+index 0000000..cd6ca68
+--- /dev/null
++++ b/lib/find-profiles.js
+@@ -0,0 +1,129 @@
++// Finds the browser profiles on this PC, most used first. "Most used" is the
++// number of page visits in the last 30 days: only that count is read from
++// the history files (plus the oldest visit's date), and it never leaves this
++// machine. Clearing history would make a main profile look unused, so the
++// Windows default browser's current profile wins if its history is that short.
++const { execFileSync } = require('child_process');
++const fs = require('fs');
++const path = require('path');
++const initSqlJs = require('sql.js');
++const { CHROME, EDGE, FIREFOX, installedBrowsers } = require('./browser');
++
++const DAYS = 30;
++const DAY_SECONDS = 24 * 60 * 60;
++// No visit older than this many days means history was cleared recently.
++const CLEARED_DAYS = 7;
++// Chromium counts microseconds from 1601 instead of 1970.
++const CHROMIUM_EPOCH_SECONDS = 11644473600;
++
++const LOCATIONS = [
++  { browser: CHROME, progId: 'ChromeHTML', dir: [process.env.LOCALAPPDATA, 'Google', 'Chrome', 'User Data'] },
++  { browser: EDGE, progId: 'MSEdgeHTM', dir: [process.env.LOCALAPPDATA, 'Microsoft', 'Edge', 'User Data'] },
++  { browser: FIREFOX, progId: 'FirefoxURL', dir: [process.env.APPDATA, 'Mozilla', 'Firefox', 'Profiles'] },
++];
++
++// Reads a SQLite file as an in-memory copy, including changes a running
++// browser has only written to its write-ahead log (-wal) so far. The log is a
++// 32-byte header, then frames of a 24-byte header plus one page each.
++function readDatabase(file) {
++  let db = fs.readFileSync(file);
++  const walFile = `${file}-wal`;
++  const wal = fs.existsSync(walFile) ? fs.readFileSync(walFile) : Buffer.alloc(0);
++  if (wal.length > 32) {
++    const pageSize = wal.readUInt32BE(8);
++    const salt = wal.subarray(16, 24);
++    let pending = [];
++    for (let at = 32; at + 24 + pageSize <= wal.length; at += 24 + pageSize) {
++      // A different salt means leftovers from before the log last restarted.
++      if (!wal.subarray(at + 8, at + 16).equals(salt)) break;
++      pending.push(at);
++      // Only a transaction's last frame has the database size, in pages.
++      const pages = wal.readUInt32BE(at + 4);
++      if (pages === 0) continue;
++      if (db.length < pages * pageSize) db = Buffer.concat([db], pages * pageSize);
++      for (const frame of pending) wal.copy(db, (wal.readUInt32BE(frame) - 1) * pageSize, frame + 24, frame + 24 + pageSize);
++      pending = [];
++    }
++  }
++  // Marks the copy as not using a log, which SQLite can't do in memory.
++  db[18] = db[19] = 1;
++  return db;
++}
++
++function readVisits(SQL, file, isFirefox) {
++  let db;
++  try {
++    db = new SQL.Database(readDatabase(file));
++    const now = Date.now() / 1000 + (isFirefox ? 0 : CHROMIUM_EPOCH_SECONDS);
++    const [table, column] = isFirefox ? ['moz_historyvisits', 'visit_date'] : ['visits', 'visit_time'];
++    const daysAgo = (days) => (now - days * DAY_SECONDS) * 1e6;
++    const [[visits, older]] = db.exec(
++      `SELECT COUNT(CASE WHEN ${column} > ${daysAgo(DAYS)} THEN 1 END), COUNT(CASE WHEN ${column} < ${daysAgo(CLEARED_DAYS)} THEN 1 END) FROM ${table}`
++    )[0].values;
++    return { visits, cleared: older === 0 };
++  } catch (err) {
++    // Locked or unreadable: still offered, just ranked last.
++    return { visits: 0, cleared: false };
++  } finally {
++    if (db) db.close();
++  }
++}
++
++function usedToday(file) {
++  return [file, `${file}-wal`].some((f) => fs.existsSync(f) && Date.now() - fs.statSync(f).mtimeMs < DAY_SECONDS * 1000);
++}
++
++function defaultBrowserProgId() {
++  try {
++    const key = path.join('HKCU', 'Software', 'Microsoft', 'Windows', 'Shell', 'Associations', 'UrlAssociations', 'https', 'UserChoice');
++    const output = execFileSync('reg', ['query', key, '/v', 'ProgId'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
++    return /REG_SZ\s+(\S+)/.exec(output)[1];
++  } catch (err) {
++    return '';
++  }
++}
++
++// Most used first.
++function rankProfiles(profiles) {
++  const isClearedMain = (p) => p.isDefaultBrowser && p.usedToday && p.cleared;
++  return profiles.sort((a, b) => isClearedMain(b) - isClearedMain(a) || b.visits - a.visits);
++}
++
++// The names people gave their Chrome/Edge profiles, keyed by folder.
++function chromiumNames(dir) {
++  try {
++    return JSON.parse(fs.readFileSync(path.join(dir, 'Local State'), 'utf8')).profile.info_cache;
++  } catch (err) {
++    return {};
++  }
++}
++
++async function findProfiles() {
++  const SQL = await initSqlJs();
++  const installed = installedBrowsers();
++  const defaultProgId = defaultBrowserProgId();
++  const profiles = [];
++  for (const { browser, progId, dir: parts } of LOCATIONS) {
++    if (!parts[0] || !installed.includes(browser)) continue;
++    const dir = path.join(...parts);
++    if (!fs.existsSync(dir)) continue;
++    const isFirefox = browser === FIREFOX;
++    const names = isFirefox ? {} : chromiumNames(dir);
++    for (const folder of fs.readdirSync(dir)) {
++      const history = path.join(dir, folder, isFirefox ? 'places.sqlite' : 'History');
++      if (!fs.existsSync(history)) continue;
++      const name = isFirefox ? folder.replace(/^[^.]*\./, '') : (names[folder] && names[folder].name) || folder;
++      profiles.push({
++        dir,
++        folder,
++        label: `${browser.name}: ${name}`,
++        isDefaultBrowser: defaultProgId.startsWith(progId),
++        usedToday: usedToday(history),
++        ...readVisits(SQL, history, isFirefox),
++      });
++    }
++  }
++  return rankProfiles(profiles);
++}
++
++module.exports = { findProfiles, rankProfiles, readDatabase };
 diff --git a/lib/persona-runtime.js b/lib/persona-runtime.js
-index 81ea537..64ecb2f 100644
+index 81ea537..3ec4f28 100644
 --- a/lib/persona-runtime.js
 +++ b/lib/persona-runtime.js
-@@ -9,2 +9,3 @@
- const { chromium } = require('playwright');
-+const { getBrowser } = require('./browser');
+@@ -8,3 +8,3 @@
+ 
+-const { chromium } = require('playwright');
++const { launchPersona } = require('./browser');
  const { isSafeInternalLink } = require('./safe-links');
-@@ -78,3 +79,3 @@ async function openPersonaContext(profileDir, device) {
-   const context = await chromium.launchPersistentContext(profileDir, {
+@@ -77,7 +77,3 @@ async function browseDeeper(page, landingUrl) {
+ async function openPersonaContext(profileDir, device) {
+-  const context = await chromium.launchPersistentContext(profileDir, {
 -    channel: 'chrome',
-+    channel: getBrowser().channel,
-     headless: false,
+-    headless: false,
+-    ...device.playwright,
+-  });
++  const context = await launchPersona(profileDir, device.playwright);
+ 
 diff --git a/main.js b/main.js
-index d6ce58c..fb6582e 100644
+index d6ce58c..3ab9472 100644
 --- a/main.js
 +++ b/main.js
-@@ -24,2 +24,7 @@ const autoUpdate = require('./lib/auto-update');
+@@ -24,4 +24,10 @@ const autoUpdate = require('./lib/auto-update');
  
+-app.whenReady().then(() => {
 +// Windows starts a new process on every launch (macOS refocuses the running
 +// app), and a second copy would double every background session.
 +if (!app.requestSingleInstanceLock()) app.exit();
 +app.on('second-instance', () => app.whenReady().then(harnessUi.showWindow));
 +
- app.whenReady().then(() => {
-@@ -31,32 +36,5 @@ app.whenReady().then(() => {
++app.whenReady().then(async () => {
+   harnessUi.registerIpcHandlers();
++  await harnessUi.autoSetup();
+   engine.startEngine({
+@@ -31,32 +37,5 @@ app.whenReady().then(() => {
    harnessUi.showWindow();
 -  // The top-of-screen application menu -- separate from the tray's own
 -  // right-click menu (engine/main.js), which still exists as-is. Without
@@ -294,3 +676,54 @@ index d6ce58c..fb6582e 100644
 +  // Windows text fields handle copy/paste without one.
 +  Menu.setApplicationMenu(null);
    // No-ops entirely when running unpackaged (`npm start` from a git
+diff --git b/test/find-profiles.test.js b/test/find-profiles.test.js
+new file mode 100644
+index 0000000..c14a97c
+--- /dev/null
++++ b/test/find-profiles.test.js
+@@ -0,0 +1,45 @@
++// Run with: node --test
++const test = require('node:test');
++const assert = require('node:assert');
++const fs = require('node:fs');
++const os = require('node:os');
++const path = require('node:path');
++const { DatabaseSync } = require('node:sqlite');
++const initSqlJs = require('sql.js');
++const { rankProfiles, readDatabase } = require('../lib/find-profiles');
++
++test('counts rows that are still only in the write-ahead log', async () => {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'frankos-test-'));
++  const file = path.join(dir, 'places.sqlite');
++  const live = new DatabaseSync(file);
++  const SQL = await initSqlJs();
++  const count = () => {
++    const copy = new SQL.Database(readDatabase(file));
++    assert.strictEqual(copy.exec('PRAGMA integrity_check')[0].values[0][0], 'ok');
++    const [[rows]] = copy.exec('SELECT COUNT(*) FROM visits')[0].values;
++    copy.close();
++    return rows;
++  };
++  const add = (n) => live.exec(`WITH RECURSIVE i(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM i WHERE x < ${n}) INSERT INTO visits SELECT hex(randomblob(50)) FROM i`);
++  try {
++    live.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE visits (url TEXT)');
++    add(1000);
++    assert.strictEqual(count(), 1000);
++    // After a checkpoint the log restarts, leaving stale frames behind.
++    live.exec('PRAGMA wal_checkpoint(FULL)');
++    add(5);
++    assert.strictEqual(count(), 1005);
++  } finally {
++    live.close();
++    fs.rmSync(dir, { recursive: true, force: true });
++  }
++});
++
++test('ranks by visits, unless the main profile had its history cleared', () => {
++  const main = { name: 'main', isDefaultBrowser: true, usedToday: true, cleared: false, visits: 900 };
++  const other = { name: 'other', isDefaultBrowser: false, usedToday: true, cleared: true, visits: 40 };
++  const first = (...profiles) => rankProfiles(profiles)[0].name;
++  assert.strictEqual(first(other, main), 'main');
++  assert.strictEqual(first(other, { ...main, cleared: true, visits: 0 }), 'main');
++  assert.strictEqual(first(main, { ...other, visits: 1000 }), 'other');
++});
